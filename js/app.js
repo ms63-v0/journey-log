@@ -29,7 +29,8 @@
     return `${dates.indexOf(today) + 1}일차`;
   }
 
-  const tripName = () => `${S.get().trip.title || '여행'} 노트`;
+  const APP_NAME = 'Journey Log';
+  const tripName = () => S.get().trip.title || '여행';
 
   function shell() {
     const app = document.getElementById('app');
@@ -37,7 +38,7 @@
       <aside class="rail">
         <a class="brand" href="#home" aria-label="여행 동선으로">
           <span class="brand-mark" lang="ja" data-trip-mark>${esc(S.mark())}</span>
-          <span class="brand-txt"><strong data-trip-title>${esc(tripName())}</strong><span class="mono" data-trip-range></span></span>
+          <span class="brand-txt"><strong>${APP_NAME}</strong><span><span data-trip-title>${esc(tripName())}</span> · <span class="mono" data-trip-range></span></span></span>
         </a>
         <nav class="rail-nav" aria-label="주 메뉴">
           ${NAV.map((n) => `<a href="${n.hash}" class="nav-a" data-nav="${n.id}">${icon(n.icon)}<span>${n.label}</span></a>`).join('')}
@@ -71,7 +72,7 @@
     document.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = `현지 ${jstNow().hm}`));
     document.querySelectorAll('[data-trip-title]').forEach((el) => (el.textContent = tripName()));
     document.querySelectorAll('[data-trip-mark]').forEach((el) => (el.textContent = S.mark()));
-    document.title = `${S.get().trip.title || '여행'} · 여행 노트`;
+    document.title = `${tripName()} · ${APP_NAME}`;
   }
 
   /* ---------- 라우터 ---------- */

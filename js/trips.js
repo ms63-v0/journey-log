@@ -101,7 +101,7 @@
       ? `<div class="banner tr-login"><div><strong>구글로 로그인하면 여행이 계정에 저장돼요</strong><p>폰과 PC에서 같은 여행을 이어서 볼 수 있어요. 로그인하지 않아도 이 기기에서는 지금처럼 쓸 수 있어요.</p></div>${App.Auth.buttonHTML('sm')}</div>` : '';
     root.innerHTML = `<div class="trips-page">
       <header class="page-head"><div><p class="eyebrow">My trips</p><h1>내 여행</h1></div>
-        <div class="tr-head-r"><span class="save-state"><i></i><span data-save-state>${S.saveState()}</span></span>${App.Auth ? App.Auth.buttonHTML('sm') : ''}</div></header>
+        <div class="tr-head-r"><span class="save-state"><i></i><span data-save-state>${S.saveState()}</span></span>${App.Auth && App.Auth.signedIn() ? App.Auth.buttonHTML('sm') : ''}</div></header>
       ${login}
       ${statsHTML(all)}
       <div class="tr-grid">
