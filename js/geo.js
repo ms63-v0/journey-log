@@ -1,4 +1,4 @@
-/* 여행 노트 — 지도(Leaflet), 주소 검색, 구글맵 링크 해석, 날씨, 위치 선택기 */
+/* Journey Log — 지도(Leaflet), 주소 검색, 구글맵 링크 해석, 날씨, 위치 선택기 */
 (function (App) {
   'use strict';
   const { esc, icon, CAT, toHalf, hasLoc } = App;
@@ -21,7 +21,7 @@
     if (t === 'light') return false;
     return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
   }
-  // OpenStreetMap 기본 타일 (키 불필요, 일본 지명은 현지어 표기). 다크 모드는 CSS 필터로 반전.
+  // OpenStreetMap 기본 타일 (키 불필요, 지명은 현지어 표기). 다크 모드는 CSS 필터로 반전.
   const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
   function tileLayer() {
     return L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: ATTR, maxZoom: 19, crossOrigin: true });
@@ -117,7 +117,11 @@
     return toHalf(q).replace(/(\d+(丁目|番地|番|号)?[\-の]?)+\s*$/u, '').replace(/[\s,]+$/, '').trim();
   }
   async function nominatim(q) {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=jp&accept-language=ko,ja&viewbox=${searchBox()}&q=${encodeURIComponent(q)}`;
+    // 여행지 나라 안에서, 여행 도시 주변을 먼저 찾아요 (예전 여행은 일본)
+    const L = App.loc();
+    const cc = L.country ? `&countrycodes=${L.country}` : '';
+    const lang = ['ko', L.lang.split('-')[0], 'en'].filter((v, i, a) => v && a.indexOf(v) === i).join(',');
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6${cc}&accept-language=${lang}&viewbox=${searchBox()}&q=${encodeURIComponent(q)}`;
     const r = await fetch(url, { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('nominatim ' + r.status);
     const data = await r.json();
@@ -156,7 +160,7 @@
     if (!q) return { results: [], approx: false };
     const direct = parseGmap(q);
     if (direct && direct.lat != null) return { results: [{ lat: direct.lat, lng: direct.lng, title: '입력한 좌표', label: `${direct.lat}, ${direct.lng}` }], approx: false };
-    const attempts = [q, ...(kind === 'addr' ? jaAddressVariants(q) : [])].slice(0, 4);
+    const attempts = [q, ...(kind === 'addr' && /[一-龥ぁ-ん]/u.test(q) ? jaAddressVariants(q) : [])].slice(0, 4);
     let lastErr = null;
     for (let i = 0; i < attempts.length; i++) {
       if (i > 0) await wait(1050); // Nominatim 이용 정책: 초당 1회
@@ -251,7 +255,7 @@
     function showResults(list, approx) {
       results.hidden = false;
       if (!list.length) {
-        results.innerHTML = `<li class="lp-empty">검색 결과가 없어요. 일본어 주소에서 번지를 빼거나, 구글맵 링크를 붙여넣거나, 지도를 직접 탭해 주세요.</li>`;
+        results.innerHTML = `<li class="lp-empty">검색 결과가 없어요. 주소에서 번지를 빼거나, 구글맵 링크를 붙여넣거나, 지도를 직접 탭해 주세요.</li>`;
         return;
       }
       results.innerHTML = (approx ? `<li class="lp-note">${icon('alert')}번지까지는 못 찾아서 근처 지역을 보여줘요. 고른 뒤 핀을 끌어 맞춰 주세요.</li>` : '') +
@@ -265,7 +269,7 @@
     }
     async function search(kind) {
       const q = getQuery(kind);
-      if (!q) { App.toast(kind === 'addr' ? '먼저 주소를 입력해 주세요.' : '먼저 현지 이름(일본어)을 입력해 주세요.'); return; }
+      if (!q) { App.toast(kind === 'addr' ? '먼저 주소를 입력해 주세요.' : `먼저 현지 이름${App.Loc.localLabel() ? `(${App.Loc.localLabel()})` : ''}을 입력해 주세요.`); return; }
       results.hidden = false;
       results.innerHTML = `<li class="lp-empty">찾는 중…</li>`;
       try {

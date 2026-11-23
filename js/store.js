@@ -1,4 +1,4 @@
-/* 여행 노트 — 데이터 저장소 (localStorage) + 여러 여행 목록 + 예시 데이터
+/* Journey Log — 데이터 저장소 (localStorage) + 여러 여행 목록 + 예시 데이터
    - 여행 하나 = 예전과 똑같은 모양의 데이터 하나. 처음부터 쓰던 '후쿠오카' 여행은 예전 키(fukuoka-trip:v1)를 그대로 써요.
    - 새 여행은 trip:<id>:v1 키에 따로 저장하고, 목록은 trips:index 에 둬요. */
 (function (App) {
@@ -53,6 +53,9 @@
       { id: uid('k'), name: '외교부 영사콜센터', phone: '+82-2-3210-0404', note: '24시간' },
     ];
   }
+  // 새 여행의 기본 준비 목록 · 연락처 (나라별). 예전 후쿠오카 여행 기본값(위 두 함수)은 그대로 둬요.
+  const checklistFor = (cc) => (cc === 'jp' || !App.Loc ? defaultChecklist() : App.Loc.checklist(cc));
+  const contactsFor = (cc) => (!App.Loc ? defaultContacts() : App.Loc.contacts(cc));
   function emptyState() {
     // 공개 저장소에 실제 여행 날짜를 남기지 않도록 기본값은 "일주일 뒤 2박 3일". 실제 날짜는 준비 탭에서 설정 → 동기화로 공유.
     const start = App.addDays(App.jstNow().date, 7), end = App.addDays(start, 2);
@@ -242,7 +245,8 @@
     delete s.meta.theme;
     return s;
   }
-  function createTrip({ title, start, end, center, mark }) {
+  // 새 여행: 목적지 정보(나라 · 통화 · 시간대 · 언어 · 커버 사진)를 여행에 함께 저장해요
+  function createTrip({ title, start, end, center, mark, country, currency, tz, lang, rate100, wikidata, cover, place }) {
     const id = uid('t');
     const s = emptyState();
     s.trip.title = title;
@@ -251,19 +255,39 @@
     dateRange(start, end).forEach((d) => (s.days[d] = { memo: '', items: [] }));
     if (center && Number.isFinite(center.lat)) s.trip.center = { lat: center.lat, lng: center.lng };
     if (mark) s.trip.mark = mark;
-    if (!/후쿠오카|福岡/.test(title)) {
-      s.info.flights.out.arrAirport = '';
-      s.info.flights.back.depAirport = '';
-      s.info.contacts = s.info.contacts.filter((c) => !/후쿠오카/.test(c.name));
-    }
+    const cc = (country || '').toLowerCase();
+    const ci = App.Loc && App.Loc.info(cc);
+    Object.assign(s.trip, {
+      country: cc,
+      currency: currency || (ci && ci.cur) || 'KRW',
+      tz: tz || (ci && ci.tz) || 'Asia/Seoul',
+      lang: lang || (ci && ci.lang) || 'ko',
+      rate100: rate100 || (currency === 'JPY' || (ci && ci.cur === 'JPY') ? s.trip.rate100 : null),
+    });
+    if (wikidata) s.trip.wikidata = wikidata;
+    if (cover) s.trip.cover = cover;
+    if (place) s.trip.place = place;
+    s.info.flights.out.arrAirport = '';
+    s.info.flights.back.depAirport = '';
+    if (cc === 'kr') { s.info.flights.out.depAirport = ''; }
+    s.info.checklist = checklistFor(cc);
+    s.info.contacts = contactsFor(cc);
     s.meta.theme = state ? state.meta.theme : 'system';
     localStorage.setItem(keyOf(id), JSON.stringify(s));
     writeIndex([...readIndex(), { id, createdAt: Date.now() }]);
     return id;
   }
-  // 처음 쓰던 후쿠오카 여행은 앱에서 지울 수 없어요 (기존 데이터 보호)
+  // 처음 쓰던 후쿠오카 여행은 앱에서 지울 수 없어요 (기존 데이터 보호).
+  // 단, 처음 열었을 때 만들어진 예시 여행(직접 넣은 장소·일정이 하나도 없음)은 다른 여행이 있으면 지울 수 있어요.
+  function sampleOnly(id) {
+    const d = readTrip(id);
+    if (!d || !d.meta || !d.meta.sample) return false;
+    const mine = d.places.some((p) => !p.sample) || Object.values(d.days).some((x) => (x.items || []).some((i) => !i.sample));
+    return !mine;
+  }
+  const canRemove = (id) => readIndex().length > 1 && (id !== LEGACY_ID || sampleOnly(id));
   function removeTrip(id) {
-    if (id === LEGACY_ID) return false;
+    if (!canRemove(id)) return false;
     const rest = readIndex().filter((t) => t.id !== id);
     if (!rest.length) return false;
     writeIndex(rest);
@@ -276,7 +300,7 @@
     if (location.hash === hash) location.reload();
     else { location.hash = hash; location.reload(); }
   }
-  // 세로 글자 표시 (기본: 후쿠오카 → 福岡, 그 밖에는 이름 앞 두 글자)
+  // 세로 글자 표시 (기본: 후쿠오카 → 福岡, 그 밖에는 이름 앞 두 글자). 앱 자체 표시는 '旅'
   function markOf(t, id) {
     if (t && t.mark) return t.mark;
     if (id === LEGACY_ID || /후쿠오카/.test((t && t.title) || '')) return '福岡';
@@ -420,8 +444,19 @@
     commit();
   }
   function loadSample() { const theme = state.meta.theme; state = sampleState(); state.meta.theme = theme; save(); commit(); }
-  function resetAll() { const theme = state.meta.theme; state = emptyState(); state.meta.theme = theme; save(); commit(); }
-  function exportData() { return JSON.stringify(Object.assign({ app: 'fukuoka-trip', exportedAt: new Date().toISOString() }, state), null, 2); }
+  // 초기화해도 여행 이름 · 날짜 · 목적지 정보는 남겨요 (새 여행이면 그 나라 기본 목록으로)
+  const KEEP = ['title', 'start', 'end', 'center', 'mark', 'country', 'currency', 'tz', 'lang', 'rate100', 'wikidata', 'cover', 'place'];
+  function resetAll() {
+    const theme = state.meta.theme;
+    const prev = state.trip;
+    const next = emptyState();
+    KEEP.forEach((k) => { if (prev[k] !== undefined) next.trip[k] = prev[k]; });
+    next.days = {};
+    dateRange(next.trip.start, next.trip.end).forEach((d) => (next.days[d] = { memo: '', items: [] }));
+    if (prev.country) { next.info.checklist = checklistFor(prev.country); next.info.contacts = contactsFor(prev.country); next.info.flights.out.arrAirport = ''; next.info.flights.back.depAirport = ''; }
+    state = next; state.meta.theme = theme; save(); commit();
+  }
+  function exportData() { return JSON.stringify(Object.assign({ app: 'journey-log', exportedAt: new Date().toISOString() }, state), null, 2); }
   function importData(obj) {
     if (!obj || typeof obj !== 'object' || !Array.isArray(obj.places) || !obj.trip) throw new Error('이 앱에서 내보낸 파일이 아니에요.');
     delete obj.app; delete obj.exportedAt;
@@ -432,7 +467,7 @@
 
   App.S = {
     load, save, commit, subscribe, onSave, snapshot, replaceAll, get,
-    tripId: () => curId, key: () => KEY, LEGACY_ID, keyOf, tripList, readTrip, rawTrip, writeTrip, tripSnapshot, createTrip, removeTrip, switchTrip, markOf,
+    tripId: () => curId, key: () => KEY, LEGACY_ID, keyOf, tripList, readTrip, rawTrip, writeTrip, tripSnapshot, createTrip, removeTrip, canRemove, switchTrip, markOf,
     mark: () => markOf(state && state.trip, curId), tripDates, days, day, places, place, scheduleOf, resolve, itemTitle, stayLoc, tripClosures,
     upsertPlace, removePlace, patchPlace, addItem, saveItem, removeItem, moveItem, sortDay, setTripDates,
     clearSample, loadSample, resetAll, exportData, importData, blankPlace, blankItem, hasLoc,

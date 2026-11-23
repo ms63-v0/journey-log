@@ -1,7 +1,7 @@
-/* 후쿠오카 여행 노트 — 일정(3일 동선) 화면, 일정 항목 폼, 동선 분석 */
+/* Journey Log — 일정(3일 동선) 화면, 일정 항목 폼, 동선 분석 */
 (function (App) {
   'use strict';
-  const { S, UI, esc, icon, CAT, CATS, MOVES, DOW_KO, DOW_JA, toMin, fmtMin, dowOf, md, mdDot, hasLoc, distKm, segText,
+  const { S, UI, esc, icon, CAT, CATS, MOVES, DOW_KO, DOW_LOCAL, toMin, fmtMin, dowOf, md, mdDot, hasLoc, distKm, segText,
     statusAt, gmapDir, gmapRoute, jstNow } = App;
 
   const DAY_VARS = ['var(--day1)', 'var(--day2)', 'var(--day3)', 'var(--day4)', 'var(--day5)'];
@@ -120,7 +120,7 @@
         <div class="dcol-title">
           <span class="dnum">Day ${d.idx + 1}</span>
           <strong class="mono">${mdDot(d.date)}</strong>
-          <span class="dow-ja" lang="ja">${DOW_JA[d.dow]}</span><span class="dow-ko">${DOW_KO[d.dow]}요일</span>
+          <span class="dow-ja" lang="${App.langAttr()}">${App.showLocalDow() ? DOW_LOCAL[d.dow] : DOW_KO[d.dow]}</span><span class="dow-ko">${DOW_KO[d.dow]}요일</span>
           <span class="dcol-wx" data-wx="${d.date}"></span>
         </div>
         <input class="input dmemo" data-memo="${d.date}" value="${esc(d.memo || '')}" placeholder="이 날의 테마 (예: 다자이후 반나절)" aria-label="Day ${d.idx + 1} 메모">
@@ -164,7 +164,7 @@
       </header>
       <nav class="day-tabs plan-tabs" role="tablist">
         ${days.map((d) => `<button type="button" role="tab" class="day-tab ${d.date === st.sel ? 'on' : ''}" data-act="plan-day" data-date="${d.date}" style="--dc:${dayColor(d.idx)}" aria-selected="${d.date === st.sel}">
-          <span class="dt-top">Day ${d.idx + 1}</span><span class="dt-main mono">${md(d.date)}</span><span class="dt-dow" lang="ja">${DOW_JA[d.dow]}</span></button>`).join('')}
+          <span class="dt-top">Day ${d.idx + 1}</span><span class="dt-main mono">${md(d.date)}</span><span class="dt-dow" lang="${App.langAttr()}">${DOW_LOCAL[d.dow]}</span></button>`).join('')}
       </nav>
       <div class="plan-cols" style="--cols:${days.length}">${days.map(colHTML).join('')}</div>
       ${trayHTML()}

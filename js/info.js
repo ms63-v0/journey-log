@@ -1,4 +1,4 @@
-/* 여행 노트 — 준비 화면: 여행 정보, 항공, 숙소, 체크리스트, 정보 메모, 비상 연락처, 데이터 */
+/* Journey Log — 준비 화면: 여행 정보, 항공, 숙소, 체크리스트, 정보 메모, 비상 연락처, 데이터 */
 (function (App) {
   'use strict';
   const { S, UI, esc, icon, uid, num, krw, yen, md, DOW_KO, dowOf, hasLoc } = App;
@@ -13,25 +13,37 @@
   /* ---------- 섹션 ---------- */
   function tripSec() {
     const t = S.get().trip;
+    const L = App.loc();
+    const c = L.currency;
+    const dom = c === 'KRW';
+    const where = L.country ? `${App.Loc.flag(L.country)} ${esc(App.Loc.countryName(L.country))}` : '나라 미지정';
+    const curOpts = App.Loc.currencies();
+    if (!curOpts.includes(c)) curOpts.unshift(c);
     return `<section class="card-sec" id="sec-trip">
       <h2 class="sec-h">${icon('calendar')}여행 정보</h2>
       <div class="row2">
-        <label class="field"><span class="field-label">여행 이름</span><input class="input" ${bind('trip.title')} placeholder="후쿠오카"></label>
+        <label class="field"><span class="field-label">여행 이름</span><input class="input" ${bind('trip.title')} placeholder="예: 오사카 가족여행"></label>
         <label class="field"><span class="field-label">세로 표시 글자 <em>1~3자</em></span><input class="input" ${bind('trip.mark', 'maxlength="3"')} placeholder="${esc(S.markOf(Object.assign({}, t, { mark: '' }), S.tripId()))}"></label>
       </div>
       <div class="row2">
         <label class="field"><span class="field-label">출발일</span><input type="date" class="input" id="tripStart" value="${t.start}"></label>
         <label class="field"><span class="field-label">돌아오는 날</span><input type="date" class="input" id="tripEnd" value="${t.end}"></label>
       </div>
-      <div class="rate">
-        <label class="field"><span class="field-label">환율 <em>100엔당 원화</em></span>
-          <span class="input-affix"><span>100엔 =</span><input class="input" id="rate100" inputmode="decimal" value="${esc(t.rate100)}"><span>원</span></span></label>
+      <div class="loc-facts">
+        <span class="loc-fact"><small>여행지</small><strong>${where}</strong></span>
+        <span class="loc-fact"><small>현지 시간</small><strong class="mono">${esc(App.jstNow().hm)}</strong><em>${esc(L.tz.replace(/_/g, ' '))}</em></span>
+        <label class="loc-fact"><small>통화</small><select class="input" id="tripCur" aria-label="여행지 통화">${curOpts.map((k) => `<option value="${k}" ${k === c ? 'selected' : ''}>${k} · ${esc(App.curName(k))}</option>`).join('')}</select></label>
+      </div>
+      ${dom ? '<p class="muted small">원화를 쓰는 여행이라 환율 계산을 숨겼어요.</p>' : `<div class="rate">
+        <label class="field"><span class="field-label">환율 <em>${esc(App.unitLabel())}당 원화</em></span>
+          <span class="input-affix"><span>${esc(App.unitLabel())} =</span><input class="input" id="rate100" inputmode="decimal" value="${esc(App.ratePerUnit(t.rate100))}" placeholder="?"><span>원</span>
+          <button type="button" class="btn sm" data-act="fx-refresh">${icon('refresh')}최신 환율</button></span></label>
         <div class="conv two">
-          <label class="conv-in"><span>¥</span><input id="cvYen" inputmode="numeric" placeholder="엔" aria-label="엔"></label>
+          <label class="conv-in"><span>${esc(App.curSymbol())}</span><input id="cvYen" inputmode="decimal" placeholder="${esc(App.curName())}" aria-label="${esc(App.curName())}"></label>
           <span class="conv-eq">⇄</span>
           <label class="conv-in"><span>₩</span><input id="cvKrw" inputmode="numeric" placeholder="원" aria-label="원"></label>
         </div>
-      </div>
+      </div>`}
     </section>`;
   }
   function flightCard(key, label) {
@@ -67,8 +79,8 @@
     return `<section class="card-sec" id="sec-stay">
       <h2 class="sec-h">${icon('bed')}숙소</h2>
       ${s.sample ? `<p class="callout">${icon('info')}<span>예시 숙소예요. 실제 숙소 정보로 바꿔 주세요.</span></p>` : ''}
-      <label class="field"><span class="field-label">숙소 이름</span><input class="input" ${bind('info.stay.name')} placeholder="예: ○○ 호텔 하카타"></label>
-      <label class="field"><span class="field-label">주소</span><input class="input" lang="ja" ${bind('info.stay.address')} placeholder="福岡県福岡市…"></label>
+      <label class="field"><span class="field-label">숙소 이름</span><input class="input" ${bind('info.stay.name')} placeholder="${esc(App.Loc.hints().stay)}"></label>
+      <label class="field"><span class="field-label">주소</span><input class="input" lang="${App.langAttr()}" ${bind('info.stay.address')} placeholder="${esc(App.Loc.hints().addr)}"></label>
       <div class="stay-loc ${hasLoc(s) ? 'is-set' : ''}">
         ${icon('pin')}<span>${hasLoc(s) ? `지도에 숙소 핀이 있어요 <span class="muted mono">${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}</span>` : '아직 지도 위치가 없어요'}</span>
         <button type="button" class="btn sm" data-act="stay-loc">${hasLoc(s) ? '위치 조정' : '위치 설정'}</button>
@@ -165,9 +177,9 @@
       <div class="data-btns">
         <button type="button" class="btn" data-act="data-export">${icon('download')}JSON 내보내기</button>
         <label class="btn">${icon('upload')}JSON 불러오기<input type="file" id="importFile" accept="application/json,.json" hidden></label>
-        <button type="button" class="btn ghost" data-act="data-sample">예시 데이터 다시 보기</button>
+        ${S.tripId() === S.LEGACY_ID ? '<button type="button" class="btn ghost" data-act="data-sample">예시 데이터 다시 보기</button>' : ''}
         <button type="button" class="btn ghost danger-text" data-act="data-reset">${icon('trash')}모두 초기화</button>
-        ${S.tripId() !== S.LEGACY_ID && S.tripList().length > 1 ? `<button type="button" class="btn ghost danger-text" data-act="trip-delete">${icon('trash')}이 여행 삭제</button>` : ''}
+        ${S.canRemove(S.tripId()) ? `<button type="button" class="btn ghost danger-text" data-act="trip-delete">${icon('trash')}이 여행 삭제</button>` : ''}
       </div>
     </section>`;
   }
@@ -197,13 +209,31 @@
       if (inp._wired) return; inp._wired = true;
       inp.addEventListener('input', () => { setPath(S.get(), inp.dataset.bind, inp.value); S.commit({ silent: true }); });
     });
+    const cur = root.querySelector('#tripCur');
+    if (cur && !cur._wired) {
+      cur._wired = true;
+      cur.addEventListener('change', async () => {
+        const t = S.get().trip;
+        // 예전 여행이면 처음 바꿀 때 지금 기준(일본 · 엔화 · 일본 시간)을 함께 적어 둬요
+        if (!t.tz) t.tz = App.loc().tz;
+        if (!t.country && !t.currency) t.country = App.loc().country;
+        t.currency = cur.value;
+        t.rate100 = null;
+        S.commit();
+        try { const r = await App.Loc.rate100(cur.value); if (r) { S.get().trip.rate100 = r; S.commit(); } } catch (e) { App.toast('환율을 불러오지 못했어요. 직접 입력해 주세요.'); }
+      });
+    }
     const rate = root.querySelector('#rate100');
     if (rate && !rate._wired) {
       rate._wired = true;
-      rate.addEventListener('input', () => { const v = num(rate.value); if (v) { S.get().trip.rate100 = v; S.commit({ silent: true }); } });
+      rate.addEventListener('input', () => { const v = num(rate.value); if (v) { S.get().trip.rate100 = App.rate100From(v); S.commit({ silent: true }); } });
       const y = root.querySelector('#cvYen'), k = root.querySelector('#cvKrw');
       y.addEventListener('input', () => { const v = num(y.value); k.value = v == null ? '' : Math.round((v * S.get().trip.rate100) / 100).toLocaleString('ko-KR'); });
-      k.addEventListener('input', () => { const v = num(k.value); y.value = v == null ? '' : Math.round((v * 100) / S.get().trip.rate100).toLocaleString('ja-JP'); });
+      k.addEventListener('input', () => { const v = num(k.value); y.value = v == null ? '' : (Math.round((v * 100 * 100) / S.get().trip.rate100) / 100).toLocaleString('ko-KR'); });
+    }
+    const ts0 = root.querySelector('#tripStart');
+    if (ts0 && !ts0._wired) {
+      ts0._wired = true;
       const ts = root.querySelector('#tripStart'), te = root.querySelector('#tripEnd');
       const onDates = () => {
         if (!ts.value || !te.value || ts.value > te.value) { App.toast('출발일이 돌아오는 날보다 늦을 수 없어요.'); return; }
@@ -272,7 +302,7 @@
     UI.openSheet({
       title: id ? '메모 수정' : '메모 추가', cls: 'sheet-form sheet-narrow',
       body: `<form class="form" novalidate><fieldset class="fs">
-        <label class="field"><span class="field-label">제목</span><input class="input" id="nTitle" value="${esc(n.title)}" placeholder="예: 후쿠오카 시티패스" autofocus></label>
+        <label class="field"><span class="field-label">제목</span><input class="input" id="nTitle" value="${esc(n.title)}" placeholder="${esc(App.Loc.hints().note)}" autofocus></label>
         <label class="field"><span class="field-label">내용</span><textarea class="input" id="nBody" rows="7" placeholder="자유롭게 적어 두세요">${esc(n.body)}</textarea></label>
         <label class="field"><span class="field-label">링크 <em>선택</em></span><input type="url" class="input" id="nLink" value="${esc(n.link)}" placeholder="https://"></label>
       </fieldset></form>`,
@@ -305,8 +335,8 @@
     UI.openSheet({
       title: '숙소 위치', cls: 'sheet-form sheet-narrow',
       body: `<form class="form" novalidate><fieldset class="fs">
-        <label class="field"><span class="field-label">주소</span><input class="input" id="sAddr" lang="ja" value="${esc(s.address)}" placeholder="福岡県福岡市…"></label>
-        <label class="field"><span class="field-label">숙소 현지 이름 <em>일본어 · 이름 검색에 써요</em></span><input class="input" id="sLocal" lang="ja" value="${esc(s.local || '')}"></label>
+        <label class="field"><span class="field-label">주소</span><input class="input" id="sAddr" lang="${App.langAttr()}" value="${esc(s.address)}" placeholder="${esc(App.Loc.hints().addr)}"></label>
+        <label class="field"><span class="field-label">숙소 현지 이름 <em>${App.Loc.localLabel() ? esc(App.Loc.localLabel()) + ' · ' : ''}이름 검색에 써요</em></span><input class="input" id="sLocal" lang="${App.langAttr()}" value="${esc(s.local || '')}"></label>
         <div id="sLoc"></div></fieldset></form>`,
       foot: `<button type="button" class="btn ghost" data-close>취소</button><button type="button" class="btn primary" id="sSave">${icon('check')}위치 저장</button>`,
       onClose: () => picker && picker.destroy(),
@@ -334,7 +364,7 @@
     const blob = new Blob([S.exportData()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${S.tripId() === S.LEGACY_ID ? 'fukuoka' : 'trip-' + S.tripId()}-trip-${App.jstNow().date}.json`;
+    a.download = `journey-log-${(S.get().trip.title || 'trip').replace(/[\\/:*?"<>|\s]+/g, '-')}-${App.jstNow().date}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     App.toast('JSON 파일로 내보냈어요');
@@ -348,6 +378,14 @@
     if (ok) { S.resetAll(); App.toast('초기화했어요'); }
   });
 
+  App.on('fx-refresh', async (el) => {
+    el.disabled = true;
+    try {
+      const r = await App.Loc.rate100(App.cur(), true);
+      if (r) { S.get().trip.rate100 = r; S.commit(); App.toast(`최신 환율로 바꿨어요 · ${App.unitLabel()} = ${App.ratePerUnit(r).toLocaleString('ko-KR')}원`); }
+    } catch (e) { App.toast('환율을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'); }
+    el.disabled = false;
+  });
   App.on('cloud-now', () => { if (App.Cloud) App.Cloud.reconcile({ quiet: false }); });
   App.on('trip-delete', async () => {
     const t = S.get().trip;

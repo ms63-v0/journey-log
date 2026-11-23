@@ -1,19 +1,20 @@
-/* 여행 노트 — 서비스 워커
+/* Journey Log — 서비스 워커
    - 앱 화면(HTML/CSS/JS): 네트워크 우선, 끊기면 캐시 → 업데이트는 바로 반영되고 오프라인에서도 열림
    - 라이브러리·폰트(CDN): 캐시 우선 + 백그라운드 갱신
    - 지도 타일: 한 번 본 영역은 캐시 (최대 약 1,500장)
    - 동기화·주소 검색·날씨 API: 캐시하지 않음 */
-const VERSION = 'v7';
+const VERSION = 'v8';
 const SHELL = `shell-${VERSION}`;
 const CDN = 'cdn-v1';
 const TILES = 'tiles-v1';
 const TILE_LIMIT = 1500;
+const COVERS = 'covers-v1';   // 여행 커버 사진 (Wikimedia Commons) — 한 번 본 사진은 오프라인에서도 보여요
 const SHELL_FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/core.js', 'js/store.js', 'js/config.js', 'js/geo.js', 'js/places.js', 'js/place-form.js',
+  'js/core.js', 'js/locale.js', 'js/store.js', 'js/config.js', 'js/geo.js', 'js/places.js', 'js/place-form.js',
   'js/plan.js', 'js/home.js', 'js/info.js', 'js/sync.js', 'js/app.js',
   'js/auth.js', 'js/cloud.js', 'js/trips.js',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 const CDN_HOSTS = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
@@ -23,7 +24,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    const keep = new Set([SHELL, CDN, TILES]);
+    const keep = new Set([SHELL, CDN, TILES, COVERS]);
     for (const k of await caches.keys()) if (!keep.has(k)) await caches.delete(k);
     await self.clients.claim();
   })());
@@ -72,6 +73,22 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  if (url.hostname === 'commons.wikimedia.org' && url.pathname.includes('Special:FilePath')) {
+    e.respondWith((async () => {
+      const c = await caches.open(COVERS);
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok || res.type === 'opaque') {
+        await c.put(req, res.clone());
+        const keys = await c.keys();
+        for (let i = 0; i < keys.length - 80; i++) await c.delete(keys[i]);
+      }
+      return res;
+    })());
+    return;
+  }
+
   if (CDN_HOSTS.includes(url.hostname)) {
     e.respondWith((async () => {
       const c = await caches.open(CDN);
@@ -80,5 +97,5 @@ self.addEventListener('fetch', (e) => {
       return hit || (await net) || Response.error();
     })());
   }
-  // 그 밖의 요청(Supabase, Nominatim, Open-Meteo)은 브라우저 기본 동작
+  // 그 밖의 요청(Supabase, Nominatim, Wikidata, Open-Meteo, 환율)은 브라우저 기본 동작
 });

@@ -1,7 +1,7 @@
-/* 여행 노트 — 여행별 동선 대시보드: 동선 지도 + 날짜별 타임라인 + 지금/다음 */
+/* Journey Log — 여행별 동선 대시보드: 동선 지도 + 날짜별 타임라인 + 지금/다음 */
 (function (App) {
   'use strict';
-  const { S, esc, icon, CAT, CATS, DOW_JA, DOW_KO, md, mdDot, jstNow, diffDays, hasLoc, gmapDir, gmapRoute, statusNow, yen, krw, num } = App;
+  const { S, esc, icon, CAT, CATS, DOW_LOCAL, DOW_KO, md, mdDot, jstNow, diffDays, hasLoc, gmapDir, gmapRoute, statusNow, yen, krw, num } = App;
 
   let root = null, map = null, groups = {}, markerByItem = {}, holder = {};
   const st = { day: null, others: true, big: false };
@@ -27,11 +27,11 @@
       : p.k === 'during' ? `<span class="dday-num">${p.idx + 1}일차</span><span>여행 중</span>`
       : `<span class="dday-num">끝</span><span>다녀왔어요</span>`;
     return `<div class="trip-head">
-      <div class="trip-mark" lang="ja" aria-hidden="true">${esc(S.mark())}</div>
+      <div class="trip-mark" lang="${App.langAttr()}" aria-hidden="true">${esc(S.mark())}</div>
       <div class="trip-txt">
         <p class="eyebrow">${first.slice(0, 4)} · ${dates.length - 1}박 ${dates.length}일</p>
-        <h1>${esc(t.title || '후쿠오카')}</h1>
-        <p class="trip-dates"><span class="mono">${mdDot(first)}</span> <span lang="ja">${DOW_JA[App.dowOf(first)]}</span> — <span class="mono">${mdDot(last)}</span> <span lang="ja">${DOW_JA[App.dowOf(last)]}</span></p>
+        <h1>${esc(t.title || '여행')}</h1>
+        <p class="trip-dates"><span class="mono">${mdDot(first)}</span> <span lang="${App.langAttr()}">${DOW_LOCAL[App.dowOf(first)]}</span> — <span class="mono">${mdDot(last)}</span> <span lang="${App.langAttr()}">${DOW_LOCAL[App.dowOf(last)]}</span></p>
       </div>
       <div class="dday is-${p.k}">${badge}</div>
     </div>`;
@@ -51,7 +51,7 @@
         <span class="dt-top">전체</span><span class="dt-main">${days.length}일</span><span class="dt-wx muted">동선 비교</span></button>
       ${days.map((d) => `<button type="button" role="tab" class="day-tab ${st.day === d.date ? 'on' : ''}" data-act="home-day" data-date="${d.date}" style="--dc:${App.Plan.dayColor(d.idx)}" aria-selected="${st.day === d.date}">
         <span class="dt-top">Day ${d.idx + 1}${d.date === today ? ' · 오늘' : ''}</span>
-        <span class="dt-main"><span class="mono">${md(d.date)}</span> <span lang="ja">${DOW_JA[d.dow]}</span></span>
+        <span class="dt-main"><span class="mono">${md(d.date)}</span> <span lang="${App.langAttr()}">${DOW_LOCAL[d.dow]}</span></span>
         <span class="dt-wx" data-wx="${d.date}"><span class="muted">${d.items.length}곳</span></span></button>`).join('')}
     </div>`;
   }
@@ -103,7 +103,7 @@
         const rows = App.Plan.analyze(d.date).filter((r) => r.located);
         const route = gmapRoute(rows.map((r) => r.loc));
         return `<section class="tl-day" style="--dc:${App.Plan.dayColor(d.idx)}">
-          <header><button type="button" class="tl-day-btn" data-act="home-day" data-date="${d.date}"><span class="dnum">Day ${d.idx + 1}</span><strong class="mono">${md(d.date)}</strong><span lang="ja">${DOW_JA[d.dow]}</span></button>
+          <header><button type="button" class="tl-day-btn" data-act="home-day" data-date="${d.date}"><span class="dnum">Day ${d.idx + 1}</span><strong class="mono">${md(d.date)}</strong><span lang="${App.langAttr()}">${DOW_LOCAL[d.dow]}</span></button>
             <span class="tl-day-memo">${esc(d.memo || '')}</span>
             ${route ? `<a class="btn xs ghost" href="${esc(route)}" target="_blank" rel="noopener">${icon('map')}경로</a>` : ''}</header>
           <ol class="tl compact">${tlRows(d.date, { noSeg: true })}</ol>
@@ -132,12 +132,12 @@
         <span class="prep-top"><strong>준비 체크리스트</strong><span class="mono">${done}/${cl.length}</span></span>
         <span class="bar"><i style="width:${pct}%"></i></span>
       </a>
-      <div class="conv">
-        <label for="convYen" class="conv-in"><span>¥</span><input id="convYen" inputmode="numeric" value="1000" aria-label="엔화 금액"></label>
+      ${App.isDomestic() ? '' : `<div class="conv">
+        <label for="convYen" class="conv-in"><span>${esc(App.curSymbol())}</span><input id="convYen" inputmode="decimal" value="${App.curUnit() >= 100 ? App.curUnit() * 10 : 10}" aria-label="${esc(App.curName())} 금액"></label>
         <span class="conv-eq">=</span>
-        <strong class="mono" id="convKrw">${krw(1000, s.trip.rate100).replace('약 ', '')}</strong>
-        <small class="muted">100엔 = ${Number(s.trip.rate100).toLocaleString('ko-KR')}원 · 준비 탭에서 변경</small>
-      </div>
+        <strong class="mono" id="convKrw">${s.trip.rate100 ? krw(App.curUnit() >= 100 ? App.curUnit() * 10 : 10, s.trip.rate100).replace('약 ', '') : '—'}</strong>
+        <small class="muted">${s.trip.rate100 ? `${esc(App.unitLabel())} = ${Number(App.ratePerUnit(s.trip.rate100)).toLocaleString('ko-KR')}원` : '환율이 아직 없어요'} · 준비 탭에서 변경</small>
+      </div>`}
     </div>`;
   }
   function renderPanel() {
@@ -147,7 +147,7 @@
     panel.innerHTML = headHTML() + bannerHTML() + tabsHTML() + nowCardHTML() + `<div class="timeline">${timelineHTML()}</div>` + footHTML();
     panel.scrollTop = y;
     const yenIn = panel.querySelector('#convYen');
-    yenIn.addEventListener('input', () => { panel.querySelector('#convKrw').textContent = krw(num(yenIn.value) || 0, S.get().trip.rate100).replace('약 ', '') || '0원'; });
+    if (yenIn) yenIn.addEventListener('input', () => { panel.querySelector('#convKrw').textContent = krw(num(yenIn.value) || 0, S.get().trip.rate100).replace('약 ', '') || '0원'; });
     panel.querySelectorAll('.tl-item').forEach((li) => {
       li.addEventListener('mouseenter', () => hot(li.dataset.item, true));
       li.addEventListener('mouseleave', () => hot(li.dataset.item, false));
@@ -166,7 +166,7 @@
     const s = place ? statusNow(place) : null;
     return `<div class="pop">
       <span class="pop-day" style="--dc:${App.Plan.dayColor(d.idx)}">Day ${d.idx + 1} · ${esc(r.item.time || '시간 미정')}</span>
-      <strong>${esc(S.itemTitle(r.item))}</strong>${loc && loc.local ? `<span lang="ja">${esc(loc.local)}</span>` : ''}
+      <strong>${esc(S.itemTitle(r.item))}</strong>${loc && loc.local ? `<span lang="${App.langAttr()}">${esc(loc.local)}</span>` : ''}
       ${s ? `<div class="pop-tags">${App.Places.pill(s)}${r.warn ? `<span class="pill tone-bad">${esc(App.Plan.warnText(r.warn))}</span>` : ''}</div>` : ''}
       <div class="pop-acts">
         ${place ? `<button type="button" class="btn sm primary" data-act="open-place" data-id="${place.id}">상세 보기</button>` : ''}

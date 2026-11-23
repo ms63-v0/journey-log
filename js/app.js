@@ -1,4 +1,4 @@
-/* 여행 노트 — 앱 셸, 라우터, 테마, 시작 */
+/* Journey Log — 앱 셸, 라우터, 테마, 시작 */
 (function (App) {
   'use strict';
   const { S, icon, esc, jstNow, diffDays } = App;
@@ -36,10 +36,15 @@
     const app = document.getElementById('app');
     app.innerHTML = `
       <aside class="rail">
-        <a class="brand" href="#home" aria-label="여행 동선으로">
-          <span class="brand-mark" lang="ja" data-trip-mark>${esc(S.mark())}</span>
-          <span class="brand-txt"><strong>${APP_NAME}</strong><span><span data-trip-title>${esc(tripName())}</span> · <span class="mono" data-trip-range></span></span></span>
+        <a class="brand" href="#trips" aria-label="내 여행으로">
+          <span class="brand-mark is-app" lang="ja">旅</span>
+          <span class="brand-txt"><strong>${APP_NAME}</strong><span>나의 여행 기록</span></span>
         </a>
+        <button type="button" class="trip-pick" data-act="trip-switch" aria-label="여행 바꾸기">
+          <span class="brand-mark" lang="${App.langAttr()}" data-trip-mark>${esc(S.mark())}</span>
+          <span class="trip-pick-txt"><strong data-trip-title>${esc(tripName())}</strong><span class="mono" data-trip-range></span></span>
+          ${icon('swap')}
+        </button>
         <nav class="rail-nav" aria-label="주 메뉴">
           ${NAV.map((n) => `<a href="${n.hash}" class="nav-a" data-nav="${n.id}">${icon(n.icon)}<span>${n.label}</span></a>`).join('')}
         </nav>
@@ -53,9 +58,12 @@
         </div>
       </aside>
       <header class="topbar">
-        <a class="brand" href="#home" aria-label="여행 동선으로"><span class="brand-mark" lang="ja" data-trip-mark>${esc(S.mark())}</span><strong data-trip-title>${esc(tripName())}</strong></a>
+        <a class="brand is-app" href="#trips" aria-label="${APP_NAME}"><span class="brand-mark is-app" lang="ja">旅</span><strong>${APP_NAME}</strong></a>
+        <button type="button" class="brand is-trip" data-act="trip-switch" aria-label="여행 바꾸기">
+          <span class="brand-mark" lang="${App.langAttr()}" data-trip-mark>${esc(S.mark())}</span><strong data-trip-title>${esc(tripName())}</strong>${icon('down')}
+        </button>
         <span class="grow"></span>
-        <span class="clock mono" data-clock title="현지 시각 (JST)"></span>
+        <span class="clock mono" data-clock></span>
         <span class="dday-pill" data-dday></span>
       </header>
       <main class="view" id="view" tabindex="-1"></main>
@@ -69,10 +77,11 @@
     document.querySelectorAll('[data-dday]').forEach((el) => (el.textContent = dday()));
     document.querySelectorAll('[data-trip-range]').forEach((el) => (el.textContent = `${App.mdDot(dates[0])} – ${App.mdDot(dates[dates.length - 1])}`));
     document.querySelectorAll('[data-railcount]').forEach((el) => (el.textContent = S.places(el.dataset.railcount).length || ''));
-    document.querySelectorAll('[data-clock]').forEach((el) => (el.textContent = `현지 ${jstNow().hm}`));
+    const tz = App.loc().tz;
+    document.querySelectorAll('[data-clock]').forEach((el) => { el.textContent = `현지 ${jstNow().hm}`; el.title = `현지 시각 (${tz.replace(/_/g, ' ')})`; });
     document.querySelectorAll('[data-trip-title]').forEach((el) => (el.textContent = tripName()));
     document.querySelectorAll('[data-trip-mark]').forEach((el) => (el.textContent = S.mark()));
-    document.title = `${tripName()} · ${APP_NAME}`;
+    document.title = App.router && App.router.current() === 'trips' ? APP_NAME : `${tripName()} · ${APP_NAME}`;
   }
 
   /* ---------- 라우터 ---------- */
@@ -98,6 +107,7 @@
       currentKey = key;
       view.innerHTML = '';
       document.documentElement.dataset.route = r.name;
+      updateChrome();
       current.mount(view, r.arg);
       window.scrollTo(0, 0);
     }

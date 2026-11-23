@@ -1,4 +1,4 @@
-/* 여행 노트 — 공통 유틸리티, 아이콘, 시트(레이어) 시스템 */
+/* Journey Log — 공통 유틸리티, 여행지 로케일(통화·시간대·언어), 아이콘, 시트(레이어) 시스템 */
 window.App = window.App || {};
 (function (App) {
   'use strict';
@@ -14,25 +14,71 @@ window.App = window.App || {};
   const num = (v) => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[^\d.\-]/g, '')); return Number.isFinite(n) ? n : null; };
   const toHalf = (s) => String(s || '').replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[－−ー‐―]/g, '-').replace(/　/g, ' ');
 
+  /* ---------- 지금 보고 있는 여행의 로케일 ----------
+     예전 여행(통화·시간대 필드가 없는 데이터)은 처음 쓰던 방식 그대로 일본 엔화 · 일본 시간으로 봐요. 데이터는 바꾸지 않아요. */
+  function tripOf(t) {
+    if (t) return t;
+    try { const s = App.S && App.S.get && App.S.get(); return (s && s.trip) || {}; } catch (e) { return {}; }
+  }
+  function loc(t) {
+    t = tripOf(t);
+    const legacy = !t.currency && !t.country && !t.tz;
+    const country = t.country || (legacy ? 'jp' : '');
+    const info = (App.Loc && App.Loc.info(country)) || null;
+    return {
+      country,
+      currency: t.currency || (legacy ? 'JPY' : (info && info.cur) || 'KRW'),
+      tz: t.tz || (legacy ? 'Asia/Tokyo' : (info && info.tz) || 'Asia/Seoul'),
+      lang: t.lang || (info && info.lang) || (legacy ? 'ja' : 'ko'),
+    };
+  }
+  const isJP = (t) => loc(t).country === 'jp';
+  const langAttr = (t) => loc(t).lang;
+
   /* ---------- 카테고리 ---------- */
+  const SUBS_JP = {
+    food: ['라멘', '모츠나베', '야키토리', '스시', '우동', '멘타이코', '교자', '이자카야', '야타이', '텐푸라'],
+    cafe: ['커피', '디저트', '베이커리', '말차', '파르페', '빙수'],
+    shop: ['드럭스토어', '쇼핑몰', '백화점', '기념품', '잡화', '편집숍', '슈퍼'],
+    visit: ['신사·절', '공원', '전망대', '박물관', '거리', '해변', '온천'],
+    base: ['공항', '역', '버스터미널', '환전', '기타'],
+  };
+  const SUBS = {
+    food: ['현지 음식', '면 요리', '고기·구이', '해산물', '브런치', '길거리 음식', '바·펍', '파인다이닝', '한식'],
+    cafe: ['커피', '디저트', '베이커리', '브런치', '아이스크림', '티'],
+    shop: ['쇼핑몰', '백화점', '기념품', '시장', '드럭스토어', '편집숍', '슈퍼', '아울렛'],
+    visit: ['명소', '공원', '전망대', '박물관·미술관', '거리', '해변', '사원·성당', '테마파크', '자연'],
+    base: ['공항', '역', '버스터미널', '환전', '기타'],
+  };
+  const subsOf = (cat) => (isJP() ? SUBS_JP : SUBS)[cat] || [];
   const CATS = [
-    { id: 'food', label: '맛집', short: '맛집', icon: 'bowl', color: 'var(--c-food)', listLabel: '메뉴', subs: ['라멘', '모츠나베', '야키토리', '스시', '우동', '멘타이코', '교자', '이자카야', '야타이', '텐푸라'] },
-    { id: 'cafe', label: '카페·디저트', short: '카페', icon: 'cup', color: 'var(--c-cafe)', listLabel: '메뉴', subs: ['커피', '디저트', '베이커리', '말차', '파르페', '빙수'] },
-    { id: 'shop', label: '쇼핑', short: '쇼핑', icon: 'bag', color: 'var(--c-shop)', listLabel: '살 것', subs: ['드럭스토어', '쇼핑몰', '백화점', '기념품', '잡화', '편집숍', '슈퍼'] },
-    { id: 'visit', label: '방문·관광', short: '방문', icon: 'torii', color: 'var(--c-visit)', listLabel: '입장료·체험', subs: ['신사·절', '공원', '전망대', '박물관', '거리', '해변', '온천'] },
-    { id: 'base', label: '교통·기타', short: '기타', icon: 'train', color: 'var(--c-base)', listLabel: '메모', subs: ['공항', '역', '버스터미널', '환전', '기타'] },
+    { id: 'food', label: '맛집', short: '맛집', icon: 'bowl', color: 'var(--c-food)', listLabel: '메뉴', get subs() { return subsOf('food'); } },
+    { id: 'cafe', label: '카페·디저트', short: '카페', icon: 'cup', color: 'var(--c-cafe)', listLabel: '메뉴', get subs() { return subsOf('cafe'); } },
+    { id: 'shop', label: '쇼핑', short: '쇼핑', icon: 'bag', color: 'var(--c-shop)', listLabel: '살 것', get subs() { return subsOf('shop'); } },
+    { id: 'visit', label: '방문·관광', short: '방문', get icon() { return isJP() ? 'torii' : 'landmark'; }, color: 'var(--c-visit)', listLabel: '입장료·체험', get subs() { return subsOf('visit'); } },
+    { id: 'base', label: '교통·기타', short: '기타', icon: 'train', color: 'var(--c-base)', listLabel: '메모', get subs() { return subsOf('base'); } },
   ];
   const CAT = Object.fromEntries(CATS.map((c) => [c.id, c]));
-  const AREAS = ['하카타역', '나카스', '캐널시티', '텐진', '다이묘', '야쿠인', '오호리공원', '모모치', '다자이후', '이토시마', '공항', '기타'];
+  // 지역 추천: 이 여행에 저장한 장소들의 지역 + (처음 후쿠오카 여행이면) 예전 기본 목록
+  const AREAS_FUKUOKA = ['하카타역', '나카스', '캐널시티', '텐진', '다이묘', '야쿠인', '오호리공원', '모모치', '다자이후', '이토시마', '공항', '기타'];
+  function areas() {
+    const used = [];
+    try { (App.S.places() || []).forEach((p) => { if (p.area && !used.includes(p.area)) used.push(p.area); }); } catch (e) { /* ignore */ }
+    const base = App.S && App.S.tripId && App.S.tripId() === App.S.LEGACY_ID ? AREAS_FUKUOKA : ['공항', '숙소 근처', '기타'];
+    return [...used, ...base.filter((a) => !used.includes(a))];
+  }
   const PRIORITY = { 3: '꼭 가기', 2: '가고 싶음', 1: '여유되면' };
   const WAIT = ['없음', '짧음', '보통', '김'];
   const WAIT_HINT = ['바로 입장', '~15분', '~30분', '1시간+'];
-  const MOVES = { walk: '도보', subway: '지하철', bus: '버스', taxi: '택시', train: 'JR·기차', car: '렌터카' };
+  const MOVES = { walk: '도보', subway: '지하철', bus: '버스', taxi: '택시', get train() { return isJP() ? 'JR·기차' : '기차'; }, car: '렌터카' };
 
-  /* ---------- 날짜 / 시간 (일본 표준시 UTC+9 기준) ---------- */
+  /* ---------- 날짜 / 시간 (여행지 현지 시간 기준) ---------- */
   const DOW_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
   const DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
-  const DOW_JA = ['日', '月', '火', '水', '木', '金', '土'];
+  const DOW_JA_ = ['日', '月', '火', '水', '木', '金', '土'];
+  // 현지 요일 표기: 일본 여행이면 日月火…, 그 밖에는 한국어 (DOW_LOCAL[dow] 로 써요)
+  const DOW_LOCAL = new Proxy(DOW_KO, { get: (arr, k) => ((loc().lang === 'ja' ? DOW_JA_ : arr)[k]) });
+  const showLocalDow = () => loc().lang === 'ja';
   const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
   function toMin(t) {
@@ -46,11 +92,25 @@ window.App = window.App || {};
     m = ((m % 1440) + 1440) % 1440;
     return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   }
-  function jstNow() {
-    const d = new Date(Date.now() + 9 * 3600e3);
-    const min = d.getUTCHours() * 60 + d.getUTCMinutes();
-    return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), min, hm: fmtMin(min) };
+  const NOW_FMT = {};
+  function nowIn(tz) {
+    let f = NOW_FMT[tz];
+    if (f === undefined) {
+      try { f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' }); } catch (e) { f = null; }
+      NOW_FMT[tz] = f;
+    }
+    if (!f) {
+      const d = new Date(Date.now() + 9 * 3600e3);
+      const min = d.getUTCHours() * 60 + d.getUTCMinutes();
+      return { date: d.toISOString().slice(0, 10), dow: d.getUTCDay(), min, hm: fmtMin(min) };
+    }
+    const p = {};
+    f.formatToParts(new Date()).forEach((x) => (p[x.type] = x.value));
+    const min = (+p.hour % 24) * 60 + (+p.minute);
+    return { date: `${p.year}-${p.month}-${p.day}`, dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday), min, hm: fmtMin(min) };
   }
+  // 예전 이름을 그대로 써요: 지금 여행지의 현지 시각 (예전 여행은 일본 시간)
+  function jstNow(t) { return nowIn(loc(t).tz); }
   const ymd = (ds) => ds.split('-').map(Number);
   const dowOf = (ds) => { const [y, m, d] = ymd(ds); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
   const addDays = (ds, n) => { const [y, m, d] = ymd(ds); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
@@ -158,19 +218,42 @@ window.App = window.App || {};
   }
   const naverPlace = (p) => p.nmap || `https://map.naver.com/p/search/${encodeURIComponent(p.local || p.name)}`;
 
-  /* ---------- 돈 ---------- */
-  const yen = (n) => (n == null || n === '' ? '' : '¥' + Number(n).toLocaleString('ja-JP'));
-  function krw(n, rate100) {
-    if (n == null || n === '' || !rate100) return '';
-    const v = Math.round((Number(n) * rate100) / 100 / 100) * 100;
-    return '약 ' + v.toLocaleString('ko-KR') + '원';
+  /* ---------- 돈 (여행지 통화 → 원화) ----------
+     trip.rate100 은 예전처럼 "현지 통화 100단위당 원화". 화면에는 통화별로 보기 좋은 단위(엔은 100엔, 달러는 1달러)로 보여 줘요. */
+  const CUR_KO = { JPY: '엔', USD: '달러', EUR: '유로', CNY: '위안', TWD: '대만달러', HKD: '홍콩달러', MOP: '파타카', THB: '바트', VND: '동', PHP: '페소', SGD: '싱가포르달러', MYR: '링깃', IDR: '루피아', GBP: '파운드', AUD: '호주달러', CAD: '캐나다달러', NZD: '뉴질랜드달러', CHF: '프랑', KRW: '원', TRY: '리라', AED: '디르함', CZK: '코루나', HUF: '포린트', MXN: '페소', KHR: '리엘', LAK: '킵', MNT: '투그릭', INR: '루피', PLN: '즈워티', DKK: '크로네', SEK: '크로나', NOK: '크로네', ISK: '크로나' };
+  const CUR_UNIT = { JPY: 100, VND: 1000, IDR: 1000, KHR: 1000, LAK: 1000, MNT: 1000, KRW: 1 };
+  const cur = (t) => loc(t).currency;
+  const curName = (c = cur()) => CUR_KO[c] || c;
+  const curUnit = (c = cur()) => CUR_UNIT[c] || 1;
+  function curSymbol(c = cur()) {
+    if (c === 'KRW') return '₩';
+    try { const part = new Intl.NumberFormat('ko-KR', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((x) => x.type === 'currency'); return part ? part.value : c; } catch (e) { return c; }
   }
+  function money(n, c = cur()) {
+    if (n == null || n === '') return '';
+    const v = Number(n);
+    if (c === 'KRW') return v.toLocaleString('ko-KR') + '원';
+    try { return new Intl.NumberFormat('ko-KR', { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(v); } catch (e) { return c + ' ' + v.toLocaleString('ko-KR'); }
+  }
+  const yen = (n) => money(n);   // 예전 이름 (현지 통화 표시)
+  const isDomestic = () => cur() === 'KRW';
+  function krw(n, rate100) {
+    if (n == null || n === '' || !rate100 || isDomestic()) return '';
+    const v = Number(n) * rate100 / 100;
+    const r = v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v / 10) * 10;
+    return '약 ' + r.toLocaleString('ko-KR') + '원';
+  }
+  // "100엔 = 920원" 같은 단위 표시용
+  const unitLabel = (c = cur()) => `${curUnit(c).toLocaleString('ko-KR')}${CUR_KO[c] ? curName(c) : ' ' + c}`;
+  const ratePerUnit = (rate100, c = cur()) => (rate100 ? Math.round((rate100 * curUnit(c) / 100) * 100) / 100 : '');
+  const rate100From = (perUnit, c = cur()) => (perUnit ? (perUnit * 100) / curUnit(c) : null);
 
   /* ---------- 아이콘 (24px 스트로크) ---------- */
   const P = {
     bowl: '<path d="M3.5 11.5h17a8.5 8.5 0 0 1-17 0Z"/><path d="M14.5 3 10 10.5M19 3.5 13.5 10.5"/><path d="M9 20.5h6"/>',
     cup: '<path d="M4.5 8.5h12v4.5a6 6 0 0 1-6 6h0a6 6 0 0 1-6-6Z"/><path d="M16.5 10h1.5a2.5 2.5 0 0 1 0 5h-1.8"/><path d="M8.5 2.8c-.8 1 .8 1.8 0 3M12.5 2.8c-.8 1 .8 1.8 0 3"/>',
     bag: '<path d="M5 8h14l-1.1 12.2a1 1 0 0 1-1 .8H7.1a1 1 0 0 1-1-.8Z"/><path d="M9 10.5V7a3 3 0 0 1 6 0v3.5"/>',
+    landmark: '<path d="M3 9.5 12 4l9 5.5"/><path d="M4 20.5h16M5.5 17.5h13"/><path d="M7 10.5v7M12 10.5v7M17 10.5v7"/>',
     torii: '<path d="M2.5 4.5c4.5 1.4 14.5 1.4 19 0"/><path d="M4.5 9h15"/><path d="M7 6v14.5M17 6v14.5M12 6.2V9"/>',
     train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10.5h14M9 20.5l-1.5-3.5M15 20.5l1.5-3.5"/><circle cx="9" cy="13.8" r=".6"/><circle cx="15" cy="13.8" r=".6"/>',
     home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
@@ -198,6 +281,10 @@ window.App = window.App || {};
     layers: '<path d="m12 4 8.5 4.5L12 13 3.5 8.5Z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/>',
     expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
+    refresh: '<path d="M20 11.5A8 8 0 0 0 6.2 6.3L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 12.5a8 8 0 0 0 13.8 5.2L20 15.5"/><path d="M20 20v-4.5h-4.5"/>',
+    left: '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5Z"/>',
+    swap: '<path d="M7 4.5 3.5 8 7 11.5M3.5 8h13M17 12.5l3.5 3.5-3.5 3.5M20.5 16h-13"/>',
     yen: '<path d="M6 4.5 12 12l6-7.5M12 12v8M7.5 13h9M7.5 16.5h9"/>',
     plane: '<path d="M10.5 20.5 12 15l5 .5 2.5 3h1.5L20 14l1-1.5-1-1.5.5-4.5h-1.5l-2.5 3-5-.5L10 3.5H8L9.5 10l-4.5-.5L3 7H1.5l1 5-1 5H3l2-2.5 4.5-.5-1 6.5Z" transform="rotate(90 12 12) scale(.9) translate(1.3 1.3)"/>',
     bed: '<path d="M3 18.5v-11M3 14h18v4.5M21 14v-2.5a3 3 0 0 0-3-3h-7V14"/><circle cx="7" cy="11" r="1.8"/>',
@@ -310,8 +397,9 @@ window.App = window.App || {};
 
   Object.assign(App, {
     $, $$, esc, uid, debounce, clone, num, toHalf,
-    CATS, CAT, AREAS, PRIORITY, WAIT, WAIT_HINT, MOVES,
-    DOW_KEYS, DOW_KO, DOW_JA, WEEK_ORDER,
+    CATS, CAT, areas, subsOf, PRIORITY, WAIT, WAIT_HINT, MOVES, loc, isJP, langAttr, nowIn,
+    money, cur, curName, curUnit, curSymbol, unitLabel, ratePerUnit, rate100From, isDomestic, showLocalDow,
+    DOW_KEYS, DOW_KO, DOW_LOCAL, DOW_JA: DOW_LOCAL, WEEK_ORDER,
     toMin, fmtMin, jstNow, dowOf, addDays, diffDays, dateRange, md, mdDot,
     dayWin, hasHours, statusAt, statusNow, hoursText, hoursExtra, closuresOn,
     hasLoc, distKm, walkMin, segText, gmapPlace, gmapDir, gmapRoute, naverPlace,

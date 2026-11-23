@@ -1,19 +1,22 @@
-/* 여행 노트 — 내 여행 대시보드 (앱 첫 화면): 누적 통계 · 여행 목록 · 카테고리별 방문 · 전체 여행 지도 · 여행 추가
+/* Journey Log — 내 여행 (앱 첫 화면)
+   - 다가오는(또는 지금 진행 중인) 여행을 커버 사진과 함께 크게 보여 주고, 바로가기로 동선·일정·리스트·준비에 들어가요.
+   - 다가오는 / 지난 여행을 나눠 보고, 누적 기록(여행 · 나라 · 여행한 날 · 방문한 곳), 내 발자취 지도, 카테고리별 방문을 보여 줘요.
    - 통계는 직접 입력한 데이터만 세요. 예시 데이터(sample)는 빼요.
    - '방문'은 장소에 방문 체크를 했거나, 그 장소가 들어간 일정을 완료 체크한 경우예요. */
 (function (App) {
   'use strict';
-  const { S, UI, esc, icon, CAT, CATS, DOW_JA, jstNow, diffDays, dateRange, mdDot, hasLoc, addDays } = App;
+  const { S, UI, esc, icon, CATS, DOW_KO, diffDays, dateRange, mdDot, hasLoc, addDays } = App;
 
   let root = null, map = null;
+  let tab = null; // 'up' | 'past'
 
   /* ---------- 계산 ---------- */
   function phaseOf(t) {
     const dates = dateRange(t.start, t.end);
-    const today = jstNow().date;
+    const today = App.jstNow(t).date;
     if (!dates.length) return { k: 'before', d: 0, dates };
     if (today < dates[0]) return { k: 'before', d: diffDays(today, dates[0]), dates };
-    if (today > dates[dates.length - 1]) return { k: 'after', dates };
+    if (today > dates[dates.length - 1]) return { k: 'after', dates, ago: diffDays(dates[dates.length - 1], today) };
     return { k: 'during', idx: dates.indexOf(today), dates };
   }
   function statsOf(d) {
@@ -23,60 +26,108 @@
     const doneIds = new Set(items.filter((i) => i.done && i.placeId).map((i) => i.placeId));
     const isVisited = (p) => !!(p.visited || doneIds.has(p.id));
     const visited = places.filter(isVisited);
-    const today = jstNow().date;
     const daysGone = ph.k === 'after' ? ph.dates.length : ph.k === 'during' ? ph.idx + 1 : 0;
+    const cl = d.info.checklist || [];
     return {
       ph, places, items, visited, isVisited,
       itemsDone: items.filter((i) => i.done).length,
       days: ph.dates.length, daysGone,
+      prep: { done: cl.filter((c) => c.done).length, all: cl.length },
       sampleOnly: !!d.meta.sample && !places.length,
-      hasSample: d.places.some((p) => p.sample),
-      today,
+      country: App.loc(d.trip).country,
     };
   }
-  function ordered(list) {
-    const rank = (t) => (t.s.ph.k === 'during' ? 0 : t.s.ph.k === 'before' ? 1 : 2);
-    return list.slice().sort((a, b) => rank(a) - rank(b)
-      || (a.s.ph.k === 'before' ? a.data.trip.start.localeCompare(b.data.trip.start) : b.data.trip.start.localeCompare(a.data.trip.start)));
-  }
+  const byStart = (dir) => (a, b) => dir * a.data.trip.start.localeCompare(b.data.trip.start);
   const nights = (n) => (n <= 1 ? '당일' : `${n - 1}박 ${n}일`);
+  const dayLabel = (ds) => `${mdDot(ds)} (${DOW_KO[App.dowOf(ds)]})`;
 
   /* ---------- 화면 조각 ---------- */
-  function statusBadge(ph) {
-    if (ph.k === 'before') return `<span class="tr-badge is-before mono">D-${ph.d}</span>`;
-    if (ph.k === 'during') return `<span class="tr-badge is-during">여행 중 · ${ph.idx + 1}일차</span>`;
-    return `<span class="tr-badge is-after">다녀옴</span>`;
+  function statusText(ph) {
+    if (ph.k === 'before') return ph.d === 0 ? '오늘 출발' : `D-${ph.d}`;
+    if (ph.k === 'during') return `여행 중 · ${ph.idx + 1}일차`;
+    return '다녀옴';
+  }
+  const badge = (ph) => `<span class="tr-badge is-${ph.k} ${ph.k === 'before' ? 'mono' : ''}">${statusText(ph)}</span>`;
+  const where = (cc) => (cc ? `${App.Loc.flag(cc)} ${esc(App.Loc.countryName(cc))}` : '');
+
+  // 커버: 사진이 있으면 사진, 없으면 하카타오리 줄무늬 위에 세로 글자 (사진은 나중에 찾아지면 그 자리에 들어가요)
+  function coverHTML(t, cls = '') {
+    const tr = t.data.trip;
+    const file = App.Loc.coverFile(t.id, tr);
+    return `<span class="cover ${cls}" data-cover-for="${esc(t.id)}" aria-hidden="true">
+      <span class="cover-mark" lang="${App.langAttr(tr)}">${esc(S.markOf(tr, t.id))}</span>
+      ${file ? `<img src="${esc(App.Loc.coverUrl(file, cls === 'is-hero' ? 1280 : 240))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}
+    </span>`;
+  }
+  function heroHTML(t) {
+    const tr = t.data.trip, s = t.s, ph = s.ph;
+    const first = ph.dates[0], last = ph.dates[ph.dates.length - 1];
+    const kicker = ph.k === 'during' ? '지금 여행 중' : ph.k === 'before' ? '다가오는 여행' : '최근 여행';
+    const file = App.Loc.coverFile(t.id, tr);
+    const pct = s.prep.all ? Math.round((s.prep.done / s.prep.all) * 100) : 0;
+    const big = ph.k === 'before' ? `<b class="mono">${ph.d === 0 ? 'D-DAY' : `D-${ph.d}`}</b><span>${ph.d === 0 ? '오늘 출발해요' : '출발까지'}</span>`
+      : ph.k === 'during' ? `<b class="mono">${ph.idx + 1}<small>/${ph.dates.length}</small></b><span>일차 · 여행 중</span>`
+      : `<b>${ph.ago <= 1 ? '어제' : `${ph.ago}일 전`}</b><span>돌아왔어요</span>`;
+    const go = (hash, ic, label) => `<button type="button" class="quick" data-act="trip-go" data-id="${esc(t.id)}" data-hash="${hash}"><span class="quick-ic">${icon(ic)}</span><span>${label}</span></button>`;
+    return `<article class="hero is-${ph.k}">
+      <button type="button" class="hero-media" data-act="trip-open" data-id="${esc(t.id)}" aria-label="${esc(tr.title || '여행')} 열기">
+        ${coverHTML(t, 'is-hero')}
+        <span class="hero-chip">${statusText(ph)}</span>
+      </button>
+      <div class="hero-body">
+        <div class="hero-top">
+          <div class="hero-txt">
+            <p class="hero-kicker">${kicker}${s.country ? ` · ${where(s.country)}` : ''}</p>
+            <h2>${esc(tr.title || '이름 없는 여행')}</h2>
+            <p class="hero-dates"><span class="mono">${first ? dayLabel(first) : ''}</span> — <span class="mono">${last ? dayLabel(last) : ''}</span> · ${nights(s.days)}</p>
+          </div>
+          <div class="hero-count">${big}</div>
+        </div>
+        <div class="hero-meter">
+          <span class="hm-l">준비</span><span class="tr-bar"><i style="width:${pct}%"></i></span><span class="hm-n mono">${s.prep.done}/${s.prep.all}</span>
+        </div>
+        <div class="hero-nums"><span>장소 <b class="mono">${s.places.length}</b></span><span>일정 <b class="mono">${s.items.length}</b></span><span>방문 <b class="mono">${s.visited.length}</b></span>${s.sampleOnly ? '<span class="tr-tag">예시 데이터</span>' : ''}</div>
+        <nav class="hero-quick" aria-label="바로가기">
+          ${go('#home', 'map', '동선')}${go('#plan', 'calendar', '일정')}${go('#list-food', 'list', '리스트')}${go('#info', 'note', '준비')}
+        </nav>
+      </div>
+      <a class="hero-credit" data-credit-for="${esc(t.id)}" href="${esc(App.Loc.coverPage(file))}" target="_blank" rel="noopener" ${file ? '' : 'hidden'}>사진 · Wikimedia Commons</a>
+    </article>`;
+  }
+  function emptyHero() {
+    return `<article class="hero is-empty">
+      <div class="hero-media"><span class="cover is-hero"><span class="cover-mark" lang="ja">旅</span></span></div>
+      <div class="hero-body">
+        <p class="hero-kicker">첫 여행</p>
+        <h2>어디로 떠나세요?</h2>
+        <p class="hero-dates">도시를 고르면 나라 · 통화 · 현지 시간 · 준비 목록까지 알아서 맞춰 드려요.</p>
+        <button type="button" class="btn primary pill" data-act="trip-add">${icon('plus')}새 여행 계획하기</button>
+      </div>
+    </article>`;
   }
   function statsHTML(all) {
     const sum = (f) => all.reduce((a, t) => a + f(t.s), 0);
-    const trips = all.length;
+    const countries = new Set(all.map((t) => t.s.country).filter(Boolean));
+    const cell = (label, value, unit, sub) => `<div class="st-cell"><span class="st-l">${label}</span><strong><span class="mono">${value}</span><small>${unit}</small></strong><span class="st-s">${sub}</span></div>`;
     const done = all.filter((t) => t.s.ph.k === 'after').length;
-    const upcoming = all.filter((t) => t.s.ph.k !== 'after').length;
-    const places = sum((s) => s.places.length), visited = sum((s) => s.visited.length);
-    const items = sum((s) => s.items.length), itemsDone = sum((s) => s.itemsDone);
-    const daysGone = sum((s) => s.daysGone), daysAll = sum((s) => s.days);
-    const tile = (label, value, unit, sub) => `<div class="tr-stat"><span class="eyebrow">${label}</span><strong><span class="mono">${value}</span><small>${unit}</small></strong><span class="muted small">${sub}</span></div>`;
-    return `<section class="tr-stats" aria-label="누적 통계">
-      ${tile('여행', trips, '번', `다녀옴 ${done} · 예정 ${upcoming}`)}
-      ${tile('여행한 날', daysGone, '일', `계획 포함 ${daysAll}일`)}
-      ${tile('방문한 곳', visited, '곳', `저장한 ${places}곳 중`)}
-      ${tile('완료한 일정', itemsDone, '개', `전체 일정 ${items}개`)}
+    return `<section class="st-strip" aria-label="누적 기록">
+      ${cell('여행', all.length, '번', `다녀옴 ${done}`)}
+      ${cell('나라', countries.size, '곳', [...countries].slice(0, 4).map(App.Loc.flag).join(' ') || '—')}
+      ${cell('여행한 날', sum((s) => s.daysGone), '일', `계획 ${sum((s) => s.days)}일`)}
+      ${cell('방문', sum((s) => s.visited.length), '곳', `저장 ${sum((s) => s.places.length)}곳`)}
     </section>`;
   }
-  function tripCard(t) {
-    const d = t.data, s = t.s, tr = d.trip;
-    const pct = s.places.length ? Math.round((s.visited.length / s.places.length) * 100) : 0;
+  function rowHTML(t) {
+    const tr = t.data.trip, s = t.s;
     const first = s.ph.dates[0], last = s.ph.dates[s.ph.dates.length - 1];
-    return `<button type="button" class="tr-card ${t.current ? 'is-current' : ''}" data-act="trip-open" data-id="${esc(t.id)}">
-      <span class="tr-mark" lang="ja" aria-hidden="true">${esc(S.markOf(tr, t.id))}</span>
-      <span class="tr-body">
-        <span class="tr-top"><strong>${esc(tr.title || '이름 없는 여행')}</strong>${statusBadge(s.ph)}</span>
-        <span class="tr-dates"><span class="mono">${first ? mdDot(first) : ''}</span> <span lang="ja">${first ? DOW_JA[App.dowOf(first)] : ''}</span> — <span class="mono">${last ? mdDot(last) : ''}</span> · ${nights(s.days)} · <span class="mono">${first ? first.slice(0, 4) : ''}</span></span>
-        <span class="tr-nums"><span>일정 <b class="mono">${s.items.length}</b></span><span>장소 <b class="mono">${s.places.length}</b></span><span>방문 <b class="mono">${s.visited.length}</b></span></span>
-        <span class="tr-bar" role="img" aria-label="장소 ${s.places.length}곳 중 ${s.visited.length}곳 방문"><i style="width:${pct}%"></i></span>
-        <span class="tr-tags">${t.current ? '<span class="tr-tag on">지금 보는 여행</span>' : ''}${s.sampleOnly ? '<span class="tr-tag">예시 데이터만 있어요</span>' : s.hasSample ? '<span class="tr-tag">예시 포함 · 통계에서 제외</span>' : ''}</span>
+    return `<button type="button" class="tr-row ${t.current ? 'is-current' : ''}" data-act="trip-open" data-id="${esc(t.id)}">
+      ${coverHTML(t, 'is-thumb')}
+      <span class="tr-row-body">
+        <strong>${esc(tr.title || '이름 없는 여행')}</strong>
+        <span class="tr-row-dates"><span class="mono">${first ? mdDot(first) : ''}</span> — <span class="mono">${last ? mdDot(last) : ''}</span> · ${nights(s.days)}${first ? ` · <span class="mono">${first.slice(0, 4)}</span>` : ''}</span>
+        <span class="tr-row-meta">${s.country ? `${where(s.country)} · ` : ''}장소 ${s.places.length} · 방문 ${s.visited.length}${t.current ? ' · <em>보고 있는 여행</em>' : ''}${s.sampleOnly ? ' · 예시' : ''}</span>
       </span>
-      <span class="tr-go">${icon('right')}</span>
+      ${badge(s.ph)}
     </button>`;
   }
   function catsHTML(all) {
@@ -88,7 +139,7 @@
     if (!rows.some((r) => r.n)) return `<p class="muted small">아직 저장한 장소가 없어요. 여행의 리스트 탭에서 장소를 추가하면 여기서 카테고리별로 모여요.</p>`;
     const max = Math.max(...rows.map((r) => r.n));
     return `<ul class="tr-cats">${rows.map(({ c, n, v }) => `<li style="--cc:${c.color}">
-      <span class="tr-cat-l">${icon(c.icon)}${esc(c.label)}</span>
+      <span class="tr-cat-l">${icon(c.id === 'visit' ? 'landmark' : c.icon)}${esc(c.label)}</span>
       <span class="tr-cat-track" aria-hidden="true"><i class="all" style="width:${max ? (n / max) * 100 : 0}%"></i><i class="done" style="width:${max ? (v / max) * 100 : 0}%"></i></span>
       <span class="tr-cat-n mono">${v}<small>/${n}</small></span></li>`).join('')}</ul>
       <p class="muted small tr-cat-note"><i class="lg-solid"></i>방문 <i class="lg-soft"></i>저장만</p>`;
@@ -96,23 +147,49 @@
 
   function render() {
     if (!root) return;
-    const all = ordered(S.tripList().map((t) => Object.assign(t, { s: statsOf(t.data) })));
-    const login = App.Auth && App.Auth.configured() && !App.Auth.signedIn()
-      ? `<div class="banner tr-login"><div><strong>구글로 로그인하면 여행이 계정에 저장돼요</strong><p>폰과 PC에서 같은 여행을 이어서 볼 수 있어요. 로그인하지 않아도 이 기기에서는 지금처럼 쓸 수 있어요.</p></div>${App.Auth.buttonHTML('sm')}</div>` : '';
+    const all = S.tripList().map((t) => Object.assign(t, { s: statsOf(t.data) }));
+    const during = all.filter((t) => t.s.ph.k === 'during').sort(byStart(1));
+    const before = all.filter((t) => t.s.ph.k === 'before').sort(byStart(1));
+    const after = all.filter((t) => t.s.ph.k === 'after').sort(byStart(-1));
+    const up = [...during, ...before];
+    const feature = during[0] || before[0] || after[0] || null;
+    if (!tab || (tab === 'up' && !up.length && after.length) || (tab === 'past' && !after.length && up.length)) tab = up.length ? 'up' : 'past';
+    const list = tab === 'up' ? up : after;
+    const today = App.nowIn('Asia/Seoul');
+    const [, mm, dd] = today.date.split('-').map(Number);
+    const auth = App.Auth && App.Auth.configured();
+    const signed = auth && App.Auth.signedIn();
+    const login = auth && !signed
+      ? `<div class="jl-login"><div><strong>로그인하고 어디서나 보기</strong><p>구글 계정에 여행이 저장돼서 폰과 PC에서 똑같이 보여요.</p></div>${App.Auth.buttonHTML('sm')}</div>` : '';
     root.innerHTML = `<div class="trips-page">
-      <header class="page-head"><div><p class="eyebrow">My trips</p><h1>내 여행</h1></div>
-        <div class="tr-head-r"><span class="save-state"><i></i><span data-save-state>${S.saveState()}</span></span>${App.Auth && App.Auth.signedIn() ? App.Auth.buttonHTML('sm') : ''}</div></header>
+      <header class="jl-head">
+        <div><p class="jl-date">${mm}월 ${dd}일 ${DOW_KO[today.dow]}요일</p><h1>내 여행</h1></div>
+        <div class="jl-acts">
+          <span class="save-state"><i></i><span data-save-state>${S.saveState()}</span></span>
+          ${signed ? `<button type="button" class="circle-btn" data-act="auth-menu" aria-label="계정">${App.Auth.avatarHTML(App.Auth.user())}</button>` : ''}
+          <button type="button" class="circle-btn is-primary" data-act="trip-add" aria-label="새 여행 만들기">${icon('plus')}</button>
+        </div>
+      </header>
       ${login}
-      ${statsHTML(all)}
       <div class="tr-grid">
-        <section class="card-sec tr-list-sec">
-          <h2 class="sec-h">${icon('calendar')}여행 목록 <span class="muted">${all.length}개</span>
-            <button type="button" class="btn sm primary" data-act="trip-add">${icon('plus')}여행 추가</button></h2>
-          <div class="tr-list">${all.map(tripCard).join('')}</div>
-        </section>
+        <div class="tr-main">
+          ${feature ? heroHTML(feature) : emptyHero()}
+          <section class="tr-sec">
+            <div class="tr-sec-h">
+              <h2>여행 목록</h2>
+              <div class="seg-ctl" role="tablist" aria-label="여행 나눠 보기">
+                <button type="button" role="tab" class="${tab === 'up' ? 'on' : ''}" aria-selected="${tab === 'up'}" data-act="trip-tab" data-tab="up">다가오는 <b class="mono">${up.length}</b></button>
+                <button type="button" role="tab" class="${tab === 'past' ? 'on' : ''}" aria-selected="${tab === 'past'}" data-act="trip-tab" data-tab="past">지난 여행 <b class="mono">${after.length}</b></button>
+              </div>
+            </div>
+            <div class="tr-rows">${list.length ? list.map(rowHTML).join('') : `<p class="tr-none">${tab === 'up' ? '계획 중인 여행이 없어요.' : '아직 다녀온 여행이 없어요.'}</p>`}</div>
+            <button type="button" class="tr-new" data-act="trip-add"><span class="tr-new-ic">${icon('plus')}</span><span><strong>새 여행 계획하기</strong><small>도시만 고르면 통화 · 시간 · 준비 목록을 맞춰 드려요</small></span></button>
+          </section>
+        </div>
         <div class="tr-side">
+          ${statsHTML(all)}
           <section class="card-sec tr-map-sec">
-            <h2 class="sec-h">${icon('map')}전체 여행 지도</h2>
+            <h2 class="sec-h">${icon('globe')}내 발자취</h2>
             <div class="tr-map map" id="trMap"></div>
             <p class="muted small tr-map-note"><i class="lg-solid"></i>방문한 곳 <i class="lg-soft"></i>저장만 한 곳 · 핀을 누르면 어느 여행인지 보여요</p>
           </section>
@@ -125,13 +202,30 @@
     </div>`;
     if (App.Cloud) App.Cloud.paint();
     drawMap(all);
+    fillCovers(root, all);
+  }
+
+  // 사진 정보가 없는 여행은 이름으로 대표 사진을 찾아서 그 자리에 넣어요 (이 기기에만 기억)
+  function fillCovers(scope, all) {
+    all.forEach((t) => {
+      if (App.Loc.coverFile(t.id, t.data.trip)) return;
+      App.Loc.findCover(t.id, t.data.trip).then((file) => {
+        if (!file || !scope || !scope.isConnected) return;
+        scope.querySelectorAll(`[data-cover-for="${CSS.escape(t.id)}"]`).forEach((el) => {
+          if (el.querySelector('img')) return;
+          const hero = el.classList.contains('is-hero');
+          el.insertAdjacentHTML('beforeend', `<img src="${esc(App.Loc.coverUrl(file, hero ? 1280 : 240))}" alt="" decoding="async" onerror="this.remove()">`);
+        });
+        scope.querySelectorAll(`[data-credit-for="${CSS.escape(t.id)}"]`).forEach((a) => { a.href = App.Loc.coverPage(file); a.hidden = false; });
+      });
+    });
   }
 
   function drawMap(all) {
     App.Geo.destroyMap(map); map = null;
     const el = root.querySelector('#trMap');
     if (!el || !window.L) return;
-    map = App.Geo.createMap(el, { zoom: 11, scrollWheelZoom: false });
+    map = App.Geo.createMap(el, { zoom: 4, scrollWheelZoom: false });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     const pts = [];
     all.forEach((t) => {
@@ -154,76 +248,188 @@
       const m = map;
       App.Geo.whenSized(m, () => (pts.length === 1 ? m.setView(pts[0], 15) : m.fitBounds(L.latLngBounds(pts).pad(0.15), { maxZoom: 15 })));
     } else {
+      const c = all.map((t) => t.data.trip.center).find((x) => x && Number.isFinite(x.lat));
+      const m = map;
+      if (c) App.Geo.whenSized(m, () => m.setView([c.lat, c.lng], 9));
       el.insertAdjacentHTML('beforeend', '<p class="tr-map-empty">위치를 넣은 장소가 생기면 여기에 핀으로 모여요</p>');
     }
   }
 
-  /* ---------- 여행 추가 ---------- */
-  async function searchCity(q) {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=ko,ja,en&q=${encodeURIComponent(q)}`;
-    const r = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!r.ok) throw new Error('search ' + r.status);
-    return (await r.json()).map((d) => ({ lat: +d.lat, lng: +d.lon, title: d.name || d.display_name.split(',')[0], label: d.display_name }));
-  }
+  /* ---------- 새 여행: "어디로 떠나세요?" ----------
+     도시·나라 이름을 치면 바로 후보가 떠요(Wikidata). 고르면 나라 · 통화 · 현지 시간 · 환율 · 커버 사진을 알아서 채워요. */
+  const DURATIONS = [[1, '당일'], [2, '1박 2일'], [3, '2박 3일'], [4, '3박 4일'], [5, '4박 5일'], [7, '6박 7일']];
   function openAdd() {
-    const start = addDays(jstNow().date, 14), end = addDays(start, 2);
-    let center = null;
+    const start = addDays(App.nowIn('Asia/Seoul').date, 14), end = addDays(start, 2);
+    let dest = null;      // 고른 목적지 상세
+    let loading = null;   // 상세 불러오는 중인 Promise
+    let titleTouched = false, markTouched = false;
     UI.openSheet({
-      title: '여행 추가', cls: 'dialog tr-add',
-      body: `<form id="trAdd" class="tr-form" novalidate>
-        <label class="field"><span class="field-label">여행 이름</span><input class="input" id="taTitle" placeholder="예: 오사카, 도쿄 가족여행" required autofocus maxlength="40"></label>
+      title: '새 여행', cls: 'tr-add sheet-narrow',
+      body: `<form id="trAdd" class="tr-form" novalidate autocomplete="off">
+        <div class="dest">
+          <p class="dest-q">어디로 떠나세요?</p>
+          <label class="dest-search">${icon('search')}<input id="taDest" type="search" enterkeyhint="search" placeholder="도시나 나라 (예: 오사카, 다낭, 파리)" aria-label="여행지 검색" autofocus></label>
+          <ul class="dest-list" id="taResults" hidden></ul>
+          <div class="dest-picked" id="taPicked" hidden></div>
+        </div>
+        <label class="field"><span class="field-label">여행 이름</span><input class="input" id="taTitle" placeholder="예: 오사카 가족여행" maxlength="40"></label>
         <div class="row2">
           <label class="field"><span class="field-label">출발일</span><input type="date" class="input" id="taStart" value="${start}"></label>
           <label class="field"><span class="field-label">돌아오는 날</span><input type="date" class="input" id="taEnd" value="${end}"></label>
         </div>
-        <label class="field"><span class="field-label">지도 중심 도시 <em>지도·주소 검색·날씨 기준</em></span>
-          <span class="sync-join"><input class="input" id="taCity" placeholder="예: 오사카, 大阪" autocomplete="off"><button type="button" class="btn" id="taFind">${icon('search')}찾기</button></span></label>
-        <ul class="lp-results" id="taResults" hidden></ul>
-        <p class="muted small" id="taPicked">도시를 고르지 않으면 여행 이름으로 찾아보고, 그래도 없으면 후쿠오카를 기준으로 해요.</p>
-        <label class="field"><span class="field-label">세로 표시 글자 <em>선택 · 1~3자</em></span><input class="input" id="taMark" maxlength="3" placeholder="예: 大阪"></label>
-        <p class="callout">${icon('info')}<span>새 여행은 빈 상태로 시작해요. 금액은 지금처럼 엔화 기준, 시간은 일본 시간 기준이에요.</span></p>
+        <div class="chip-row" role="group" aria-label="여행 기간">${DURATIONS.map(([n, l]) => `<button type="button" class="chip ${n === 3 ? 'on' : ''}" data-dur="${n}">${l}</button>`).join('')}</div>
+        <label class="field"><span class="field-label">세로 표시 글자 <em>선택 · 1~3자</em></span><input class="input" id="taMark" maxlength="3" placeholder="여행지를 고르면 채워져요"></label>
       </form>`,
-      foot: `<button type="button" class="btn ghost" data-close>취소</button><button type="submit" form="trAdd" class="btn primary">${icon('plus')}여행 만들기</button>`,
+      foot: `<button type="button" class="btn ghost pill" data-close>취소</button><button type="submit" form="trAdd" class="btn primary pill" id="taGo">${icon('plus')}여행 만들기</button>`,
       onMount(sheet) {
         const $ = (q) => sheet.querySelector(q);
-        const results = $('#taResults');
-        const pick = (r) => { center = { lat: +r.lat.toFixed(5), lng: +r.lng.toFixed(5) }; results.hidden = true; $('#taPicked').innerHTML = `${icon('pin')} <strong>${esc(r.title)}</strong> <span class="muted">${esc(r.label)}</span>`; };
-        async function find() {
-          const q = $('#taCity').value.trim() || $('#taTitle').value.trim();
-          if (!q) { App.toast('도시 이름을 적어 주세요.'); return; }
-          results.hidden = false; results.innerHTML = '<li class="lp-empty">찾는 중…</li>';
+        const results = $('#taResults'), picked = $('#taPicked');
+        const titleIn = $('#taTitle'), markIn = $('#taMark'), sIn = $('#taStart'), eIn = $('#taEnd');
+        titleIn.addEventListener('input', () => (titleTouched = !!titleIn.value.trim()));
+        markIn.addEventListener('input', () => (markTouched = !!markIn.value.trim()));
+
+        const syncChips = () => {
+          const n = sIn.value && eIn.value ? diffDays(sIn.value, eIn.value) + 1 : 0;
+          sheet.querySelectorAll('[data-dur]').forEach((b) => b.classList.toggle('on', +b.dataset.dur === n));
+        };
+        sheet.querySelectorAll('[data-dur]').forEach((b) => b.addEventListener('click', () => { if (sIn.value) { eIn.value = addDays(sIn.value, +b.dataset.dur - 1); syncChips(); } }));
+        sIn.addEventListener('change', () => { if (sIn.value && (!eIn.value || eIn.value < sIn.value)) eIn.value = sIn.value; syncChips(); });
+        eIn.addEventListener('change', syncChips);
+
+        let seq = 0;
+        const runSearch = App.debounce(async (q) => {
+          const my = ++seq;
+          if (!q) { results.hidden = true; return; }
+          results.hidden = false;
+          results.innerHTML = '<li class="lp-empty">찾는 중…</li>';
           try {
-            const list = await searchCity(q);
-            if (!list.length) { results.innerHTML = '<li class="lp-empty">못 찾았어요. 한자나 영어로도 적어 보세요.</li>'; return; }
-            results.innerHTML = list.map((r, i) => `<li><button type="button" data-i="${i}"><strong>${esc(r.title)}</strong><span>${esc(r.label)}</span></button></li>`).join('');
+            const list = await App.Loc.search(q);
+            if (my !== seq) return;
+            if (!list.length) { results.innerHTML = '<li class="lp-empty">못 찾았어요. 영어나 현지 이름으로도 적어 보세요.</li>'; return; }
+            results.innerHTML = list.map((r, i) => `<li><button type="button" data-i="${i}">${icon('pin')}<span><strong>${esc(r.label)}</strong><small>${esc(r.desc)}</small></span></button></li>`).join('');
             results.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => pick(list[+b.dataset.i])));
-          } catch (e) { results.innerHTML = '<li class="lp-empty">검색 서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.</li>'; }
+          } catch (e) {
+            if (my === seq) results.innerHTML = '<li class="lp-empty">검색 서버에 연결하지 못했어요. 이름만 적고 만들어도 돼요.</li>';
+          }
+        }, 320);
+        $('#taDest').addEventListener('input', (e) => { dest = null; loading = null; picked.hidden = true; runSearch(e.target.value.trim()); });
+        $('#taDest').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = results.querySelector('[data-i]'); if (b && !results.hidden) b.click(); } });
+
+        function paintPicked(r, x) {
+          picked.hidden = false;
+          const d = x && x.d;
+          const cc = d && d.cc;
+          picked.innerHTML = `<span class="dp-cover">${d && d.cover ? `<img src="${esc(App.Loc.coverUrl(d.cover, 480))}" alt="" onerror="this.remove()">` : ''}<span class="cover-mark">${esc(d ? App.Loc.markFor(d, r.label) : '…')}</span></span>
+            <span class="dp-txt">
+              <strong>${esc(r.label)}</strong>
+              <small>${d ? (cc ? where(cc) : esc(r.desc)) : '정보를 불러오는 중…'}</small>
+              ${x ? `<span class="dp-chips">
+                <span class="chip static">${esc(x.currency)} · ${esc(App.curName(x.currency))}</span>
+                <span class="chip static">${icon('clock')}현지 ${esc(App.nowIn(x.tz).hm)}</span>
+                ${x.rate100 ? `<span class="chip static">${esc(App.unitLabel(x.currency))} ≈ ${Number(App.ratePerUnit(x.rate100, x.currency)).toLocaleString('ko-KR')}원</span>` : ''}
+              </span>` : ''}
+            </span>
+            <button type="button" class="icon-btn xs" id="taUnpick" aria-label="다시 고르기">${icon('x')}</button>`;
+          $('#taUnpick').addEventListener('click', () => { dest = null; loading = null; picked.hidden = true; $('#taDest').value = ''; $('#taDest').focus(); });
         }
-        $('#taFind').addEventListener('click', find);
-        $('#taCity').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); find(); } });
+        async function resolve(r) {
+          const d = await App.Loc.details(r.id);
+          if (d.lat == null) throw new Error('nocoord');
+          const ci = App.Loc.info(d.cc);
+          const currency = (ci && ci.cur) || 'KRW';
+          const [tz, rate100] = await Promise.all([
+            App.Loc.timezone(d.lat, d.lng, d.cc),
+            App.Loc.rate100(currency).catch(() => null),
+          ]);
+          return { r, d, currency, tz, rate100, lang: (ci && ci.lang) || 'ko' };
+        }
+        const titleFrom = (x) => `${(x.d.ko || x.r.label).replace(/(특별자치도|특별자치시|특별시|광역시)$/u, '')} 여행`;
+        function pick(r) {
+          results.hidden = true;
+          $('#taDest').value = r.label;
+          paintPicked(r, null);
+          const job = resolve(r);
+          loading = job;
+          job.then((x) => {
+            if (loading !== job) return;
+            dest = x; loading = null;
+            paintPicked(r, x);
+            if (!titleTouched) titleIn.value = titleFrom(x);
+            if (!markTouched) markIn.value = App.Loc.markFor(x.d, r.label);
+          }).catch(() => {
+            if (loading !== job) return;
+            loading = null; dest = null;
+            picked.innerHTML = `<span class="dp-txt"><strong>${esc(r.label)}</strong><small>이 항목은 위치 정보가 없어요. 다른 후보를 골라 주세요.</small></span>`;
+          });
+        }
+
         $('#trAdd').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const title = $('#taTitle').value.trim();
-          const s = $('#taStart').value, en = $('#taEnd').value;
-          if (!title) { App.toast('여행 이름을 적어 주세요.'); $('#taTitle').focus(); return; }
+          const go = $('#taGo');
+          const s = sIn.value, en = eIn.value;
+          const typed = $('#taDest').value.trim();
           if (!s || !en || s > en) { App.toast('출발일이 돌아오는 날보다 늦을 수 없어요.'); return; }
           if (diffDays(s, en) > 13) { App.toast('최대 14일까지 지원해요.'); return; }
-          if (!center) {
-            try { const list = await searchCity($('#taCity').value.trim() || title); if (list[0]) center = { lat: +list[0].lat.toFixed(5), lng: +list[0].lng.toFixed(5) }; } catch (err) { /* 후쿠오카 기준 */ }
-          }
-          const id = S.createTrip({ title, start: s, end: en, center, mark: $('#taMark').value.trim() });
-          try { sessionStorage.setItem('trips:flash', `'${title}' 여행을 만들었어요. 리스트 탭에서 장소부터 담아 보세요.`); } catch (err) { /* ignore */ }
+          if (!titleIn.value.trim() && !typed) { App.toast('여행지나 여행 이름을 적어 주세요.'); $('#taDest').focus(); return; }
+          go.disabled = true; go.textContent = '만드는 중…';
+          try {
+            if (loading) await loading.catch(() => {});
+            // 후보를 고르지 않았으면, 적은 이름으로 찾아서 위치가 있는 첫 후보를 써요
+            if (!dest) {
+              try {
+                const list = (await App.Loc.search(typed || titleIn.value.trim().replace(/\s*여행$/u, ''))).slice(0, 3);
+                for (const r of list) { try { dest = await resolve(r); break; } catch (err) { /* 다음 후보 */ } }
+              } catch (err) { /* 목적지 없이 만들어요 */ }
+            }
+          } finally { go.disabled = false; go.innerHTML = `${icon('plus')}여행 만들기`; }
+          const d = dest && dest.d;
+          const title = titleIn.value.trim() || (dest ? titleFrom(dest) : typed);
+          const id = S.createTrip({
+            title, start: s, end: en,
+            center: d ? { lat: d.lat, lng: d.lng } : null,
+            mark: markIn.value.trim() || (d ? App.Loc.markFor(d, title) : ''),
+            country: d ? d.cc : '', currency: dest ? dest.currency : 'KRW', tz: dest ? dest.tz : 'Asia/Seoul', lang: dest ? dest.lang : 'ko',
+            rate100: dest ? dest.rate100 : null, wikidata: d ? d.id : '', cover: d ? d.cover : '', place: d ? (d.ko || dest.r.label) : '',
+          });
+          try { sessionStorage.setItem('trips:flash', `새 여행 '${title}' 준비 완료! 리스트 탭에서 가고 싶은 곳부터 담아 보세요.`); } catch (err) { /* ignore */ }
           S.switchTrip(id, '#home');
         });
       },
     });
   }
 
-  App.on('trip-add', () => openAdd());
+  /* ---------- 여행 바꾸기 (상단 여행 이름을 누르면) ---------- */
+  function openSwitcher() {
+    const all = S.tripList().map((t) => Object.assign(t, { s: statsOf(t.data) }));
+    const rank = (t) => (t.s.ph.k === 'during' ? 0 : t.s.ph.k === 'before' ? 1 : 2);
+    all.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? byStart(-1)(a, b) : byStart(1)(a, b)));
+    UI.openSheet({
+      title: '여행 바꾸기', cls: 'tr-switch sheet-narrow',
+      body: `<div class="tr-rows">${all.map(rowHTML).join('')}</div>`,
+      foot: `<button type="button" class="btn ghost pill" data-act="trip-home">${icon('suitcase')}내 여행</button><button type="button" class="btn primary pill" data-act="trip-add">${icon('plus')}새 여행</button>`,
+      onMount(sheet) { fillCovers(sheet, all); },
+    });
+  }
+
+  // 열린 시트를 모두 닫은 다음(뒤로 가기 처리 후) 실행
+  function afterLayers(fn) {
+    if (!App.UI.layers.length) { fn(); return; }
+    const done = () => { window.removeEventListener('popstate', done); setTimeout(fn, 30); };
+    window.addEventListener('popstate', done);
+    App.UI.closeLayers();
+  }
+  App.on('trip-add', () => afterLayers(openAdd));
+  App.on('trip-switch', () => openSwitcher());
+  App.on('trip-home', () => afterLayers(() => (location.hash = '#trips')));
+  App.on('trip-tab', (el) => { tab = el.dataset.tab; render(); });
   App.on('trip-open', (el) => {
     const id = el.dataset.id;
-    if (id === S.tripId()) location.hash = '#home';
-    else S.switchTrip(id, '#home');
+    afterLayers(() => { if (id === S.tripId()) location.hash = '#home'; else S.switchTrip(id, '#home'); });
+  });
+  App.on('trip-go', (el) => {
+    const id = el.dataset.id, hash = el.dataset.hash || '#home';
+    if (id === S.tripId()) location.hash = hash;
+    else S.switchTrip(id, hash);
   });
 
   App.Trips = {
@@ -231,5 +437,6 @@
     unmount() { App.Geo.destroyMap(map); map = null; root = null; },
     refresh() { if (!root) return; const y = window.scrollY; render(); window.scrollTo(0, y); },
     resize() { if (map) map.invalidateSize(); },
+    switcher: openSwitcher,
   };
 })(window.App);

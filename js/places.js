@@ -1,7 +1,7 @@
-/* 후쿠오카 여행 노트 — 장소 카드, 카테고리 리스트(2×n), 장소 상세 시트 */
+/* Journey Log — 장소 카드, 카테고리 리스트(2×n), 장소 상세 시트 */
 (function (App) {
   'use strict';
-  const { S, UI, esc, icon, CAT, CATS, PRIORITY, WAIT, WAIT_HINT, DOW_KO, DOW_JA, WEEK_ORDER,
+  const { S, UI, esc, icon, CAT, CATS, PRIORITY, WAIT, WAIT_HINT, DOW_KO, DOW_LOCAL, WEEK_ORDER,
     hoursText, hoursExtra, statusNow, statusAt, yen, krw, gmapPlace, gmapDir, naverPlace, hasLoc, md, dowOf, jstNow, toMin } = App;
 
   const pill = (st) => `<span class="pill tone-${st.tone}">${esc(st.short)}</span>`;
@@ -9,7 +9,7 @@
   function cover(p, cls = '') {
     return p.image
       ? `<img class="${cls}" src="${esc(p.image)}" alt="" loading="lazy">`
-      : `<span class="kanji ${cls}" lang="ja" aria-hidden="true">${esc(initialOf(p))}</span>`;
+      : `<span class="kanji ${cls}" lang="${App.langAttr()}" aria-hidden="true">${esc(initialOf(p))}</span>`;
   }
   function shopProgress(p) {
     const items = p.items || [];
@@ -32,7 +32,7 @@
       </span>
       <span class="pcard-body">
         <strong class="pcard-name">${esc(p.name || '이름 없음')}</strong>
-        ${p.local ? `<span class="pcard-local" lang="ja">${esc(p.local)}</span>` : ''}
+        ${p.local ? `<span class="pcard-local" lang="${App.langAttr()}">${esc(p.local)}</span>` : ''}
         <span class="pcard-meta">${p.area ? `${icon('pin')}${esc(p.area)}` : '<span class="muted">지역 미입력</span>'}${hasLoc(p) ? '' : ' <span class="nopin" title="지도 위치 없음">위치 없음</span>'}</span>
         <span class="pcard-tags">
           ${pill(st)}
@@ -161,7 +161,7 @@
   }
   function popupHTML(p) {
     const s = statusNow(p);
-    return `<div class="pop"><strong>${esc(p.name)}</strong>${p.local ? `<span lang="ja">${esc(p.local)}</span>` : ''}
+    return `<div class="pop"><strong>${esc(p.name)}</strong>${p.local ? `<span lang="${App.langAttr()}">${esc(p.local)}</span>` : ''}
       <div class="pop-tags">${pill(s)}</div>
       <div class="pop-acts"><button type="button" class="btn sm primary" data-act="open-place" data-id="${p.id}">상세 보기</button>
       <a class="btn sm" href="${gmapDir(p)}" target="_blank" rel="noopener">${icon('nav')}길찾기</a></div></div>`;
@@ -211,7 +211,7 @@
       <tbody>${WEEK_ORDER.map((dow) => {
         const t = hoursText(p, dow), x = hoursExtra(p, dow);
         return `<tr class="${dow === today ? 'is-today' : ''} ${tripDays[dow] ? 'is-trip' : ''}">
-          <th scope="row"><span>${DOW_KO[dow]}</span><span class="ja" lang="ja">${DOW_JA[dow]}</span></th>
+          <th scope="row"><span>${DOW_KO[dow]}</span>${App.showLocalDow() ? `<span class="ja" lang="${App.langAttr()}">${DOW_LOCAL[dow]}</span>` : ''}</th>
           <td class="${t === '휴무' ? 'is-closed' : ''}"><span class="mono">${esc(t)}</span>${x ? `<small>${esc(x)}</small>` : ''}</td>
           <td class="hours-tag">${tripDays[dow] ? `<span class="trip-tag">${md(tripDays[dow])} 여행</span>` : dow === today ? '<span class="today-tag">오늘</span>' : ''}</td>
         </tr>`;
@@ -271,8 +271,12 @@
         <span class="menu-price">${m.price != null && m.price !== '' ? (Number(m.price) === 0 ? '무료' : `<span class="mono">${yen(m.price)}</span><small>${krw(m.price, rate)}</small>`) : ''}</span>
       </li>`).join('')}</ul></section>`;
   }
+  // 결제 · 편의 표시 (일본 여행이면 예전처럼 '교통IC카드')
+  const PAY = {
+    cash: '현금', card: '카드', get ic() { return App.isJP() ? '교통IC카드' : '교통카드'; }, taxfree: '면세', kmenu: '한국어 메뉴',
+  };
   function payBlock(p) {
-    const labels = { cash: '현금', card: '카드', ic: '교통IC카드', taxfree: '면세', kmenu: '한국어 메뉴' };
+    const labels = PAY;
     const on = Object.keys(labels).filter((k) => p.pay && p.pay[k]);
     if (!on.length) return '';
     return `<div class="pay-chips">${on.map((k) => `<span class="chip static">${icon('check')}${labels[k]}</span>`).join('')}</div>`;
@@ -286,7 +290,7 @@
         <div class="pd-cover">${cover(p)}</div>
         <div class="pd-titles">
           <h2 class="pd-name">${esc(p.name)}</h2>
-          ${p.local ? `<p class="pd-local"><span lang="ja">${esc(p.local)}</span><button type="button" class="icon-btn xs" data-act="copy" data-copy="${esc(p.local)}" aria-label="현지 이름 복사">${icon('copy')}</button></p>` : ''}
+          ${p.local ? `<p class="pd-local"><span lang="${App.langAttr()}">${esc(p.local)}</span><button type="button" class="icon-btn xs" data-act="copy" data-copy="${esc(p.local)}" aria-label="현지 이름 복사">${icon('copy')}</button></p>` : ''}
           <p class="pd-meta">${p.area ? `<span>${icon('pin')}${esc(p.area)}</span>` : ''}<span class="prio prio-${p.priority}">${icon('star')}${PRIORITY[p.priority] || ''}</span></p>
         </div>
       </div>
@@ -311,7 +315,7 @@
       ${listBlock(p)}
 
       <section class="pd-sec"><h3 class="sec-title">위치 · 연락처</h3>
-        ${p.address ? `<p class="addr"><span lang="ja">${esc(p.address)}</span><button type="button" class="btn xs" data-act="copy" data-copy="${esc(p.address)}">${icon('copy')}주소 복사</button></p>` : '<p class="muted">주소 미입력</p>'}
+        ${p.address ? `<p class="addr"><span lang="${App.langAttr()}">${esc(p.address)}</span><button type="button" class="btn xs" data-act="copy" data-copy="${esc(p.address)}">${icon('copy')}주소 복사</button></p>` : '<p class="muted">주소 미입력</p>'}
         ${hasLoc(p) ? '<div class="pd-minimap map"></div>' : `<p class="callout">${icon('pin')}<span>지도 위치가 없어서 대시보드 지도에 안 보여요. 수정에서 주소로 찾거나 핀을 꽂아 주세요.</span></p>`}
         <div class="link-row">
           <a class="btn sm" href="${esc(naverPlace(p))}" target="_blank" rel="noopener">네이버지도</a>
@@ -386,6 +390,6 @@
     App.toast('삭제했어요');
   });
 
-  App.Places = { card, cover, pill, openPlace, popupHTML };
+  App.Places = { card, cover, pill, openPlace, popupHTML, PAY };
   App.List = List;
 })(window.App);

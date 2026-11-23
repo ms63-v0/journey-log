@@ -1,4 +1,4 @@
-/* 여행 노트 — 구글 로그인 (Supabase Auth, PKCE)
+/* Journey Log — 구글 로그인 (Supabase Auth, PKCE)
    - 라이브러리 없이 Supabase Auth REST로 처리해요. 공개 키(publishable)만 쓰고, 세션은 이 기기 localStorage에 둬요.
    - 로그인하지 않아도 앱은 지금처럼 이 기기에서 그대로 써요. 로그인하면 cloud.js가 여행을 계정에 저장해요.
    - 설정: Supabase 대시보드 → Authentication → Providers → Google 켜기, URL Configuration에 사이트 주소 등록 (README 참고). */

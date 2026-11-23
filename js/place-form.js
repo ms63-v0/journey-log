@@ -1,7 +1,7 @@
-/* 후쿠오카 여행 노트 — 장소 추가/수정 폼 */
+/* Journey Log — 장소 추가/수정 폼 */
 (function (App) {
   'use strict';
-  const { S, UI, esc, icon, CAT, CATS, AREAS, PRIORITY, WAIT, WAIT_HINT, DOW_KO, DOW_JA, DOW_KEYS, WEEK_ORDER, uid, clone, num, dowOf } = App;
+  const { S, UI, esc, icon, CAT, CATS, PRIORITY, WAIT, WAIT_HINT, DOW_KO, DOW_LOCAL, DOW_KEYS, WEEK_ORDER, uid, clone, num, dowOf } = App;
 
   const WAIT_METHODS = ['현장 줄서기', '식권 자판기', '번호표 발권', '이름 적고 대기', '앱 예약 (테이블체크 등)', '전화 예약'];
   const hasJa = (s) => /[぀-ヿ一-龯]/.test(s || '');
@@ -12,7 +12,7 @@
       const h = (p.hours && p.hours[DOW_KEYS[dow]]) || {};
       const extra = !!(h.bStart || h.bEnd || h.lo);
       return `<div class="hrow ${trip.has(dow) ? 'is-trip' : ''} ${h.closed ? 'is-closed' : ''}" data-dow="${dow}">
-        <span class="hrow-day">${DOW_KO[dow]}<small lang="ja">${DOW_JA[dow]}</small>${trip.has(dow) ? '<i>여행</i>' : ''}</span>
+        <span class="hrow-day">${DOW_KO[dow]}${App.showLocalDow() ? `<small lang="${App.langAttr()}">${DOW_LOCAL[dow]}</small>` : ''}${trip.has(dow) ? '<i>여행</i>' : ''}</span>
         <label class="tog"><input type="checkbox" class="h-closed" ${h.closed ? 'checked' : ''}><span>휴무</span></label>
         <span class="hrow-times">
           <input type="time" class="input h-open" value="${esc(h.open || '')}" aria-label="${DOW_KO[dow]}요일 오픈">
@@ -34,7 +34,7 @@
   function menuRow(m = {}) {
     return `<div class="rrow" data-id="${esc(m.id || uid('m'))}">
       <input class="input r-name" placeholder="이름" value="${esc(m.name || '')}" aria-label="이름">
-      <label class="yen-in"><span>¥</span><input class="input r-price" inputmode="numeric" placeholder="가격" value="${esc(m.price ?? '')}" aria-label="가격(엔)"></label>
+      <label class="yen-in"><span>${esc(App.curSymbol())}</span><input class="input r-price" inputmode="decimal" placeholder="가격" value="${esc(m.price ?? '')}" aria-label="가격(${esc(App.curName())})"></label>
       <input class="input r-note" placeholder="메모 (선택)" value="${esc(m.note || '')}" aria-label="메모">
       <label class="tog r-pick" title="추천 표시"><input type="checkbox" ${m.pick ? 'checked' : ''}><span>${icon('star')}추천</span></label>
       <button type="button" class="icon-btn xs r-del" aria-label="줄 삭제">${icon('x')}</button>
@@ -43,7 +43,7 @@
   function itemRow(m = {}) {
     return `<div class="rrow is-item" data-id="${esc(m.id || uid('s'))}" data-bought="${m.bought ? 1 : 0}">
       <input class="input r-name" placeholder="살 것" value="${esc(m.name || '')}" aria-label="살 것">
-      <label class="yen-in"><span>¥</span><input class="input r-price" inputmode="numeric" placeholder="가격" value="${esc(m.price ?? '')}" aria-label="가격(엔)"></label>
+      <label class="yen-in"><span>${esc(App.curSymbol())}</span><input class="input r-price" inputmode="decimal" placeholder="가격" value="${esc(m.price ?? '')}" aria-label="가격(${esc(App.curName())})"></label>
       <label class="qty-in"><span>×</span><input class="input r-qty" inputmode="numeric" value="${esc(m.qty || 1)}" aria-label="수량"></label>
       <button type="button" class="icon-btn xs r-del" aria-label="줄 삭제">${icon('x')}</button>
     </div>`;
@@ -53,7 +53,7 @@
     const w = p.wait || {};
     const pay = p.pay || {};
     return `<form class="form" id="placeForm" data-cat="${p.cat}" novalidate autocomplete="off">
-      <datalist id="areaList">${AREAS.map((a) => `<option value="${a}">`).join('')}</datalist>
+      <datalist id="areaList">${App.areas().map((a) => `<option value="${a}">`).join('')}</datalist>
       <datalist id="subList"></datalist>
       <datalist id="waitList">${WAIT_METHODS.map((a) => `<option value="${a}">`).join('')}</datalist>
 
@@ -65,12 +65,12 @@
           </div>
         </div>
         <label class="field"><span class="field-label">이름 <b class="req">필수</b><em>카드 제목으로 크게 보여요</em></span>
-          <input class="input" id="pfName" name="name" value="${esc(p.name)}" placeholder="예: 이치란 본점" required></label>
-        <label class="field"><span class="field-label">현지 이름 <em>일본어 · 위치 검색과 구글맵 연결에 써요</em></span>
-          <input class="input" id="pfLocal" name="local" lang="ja" value="${esc(p.local)}" placeholder="例: 一蘭 本社総本店"></label>
+          <input class="input" id="pfName" name="name" value="${esc(p.name)}" placeholder="${esc(App.Loc.hints().name)}" required></label>
+        <label class="field"><span class="field-label">현지 이름 <em>${App.Loc.localLabel() ? esc(App.Loc.localLabel()) + ' · ' : ''}위치 검색과 구글맵 연결에 써요</em></span>
+          <input class="input" id="pfLocal" name="local" lang="${App.langAttr()}" value="${esc(p.local)}" placeholder="${esc(App.Loc.hints().local)}"></label>
         <div class="row2">
-          <label class="field"><span class="field-label">종류</span><input class="input" id="pfSub" name="sub" list="subList" value="${esc(p.sub)}" placeholder="예: 라멘"></label>
-          <label class="field"><span class="field-label">지역</span><input class="input" id="pfArea" name="area" list="areaList" value="${esc(p.area)}" placeholder="예: 나카스"></label>
+          <label class="field"><span class="field-label">종류</span><input class="input" id="pfSub" name="sub" list="subList" value="${esc(p.sub)}" placeholder="${esc(App.Loc.hints().sub)}"></label>
+          <label class="field"><span class="field-label">지역</span><input class="input" id="pfArea" name="area" list="areaList" value="${esc(p.area)}" placeholder="${esc(App.Loc.hints().area)}"></label>
         </div>
         <div class="field"><span class="field-label">우선순위</span>
           <div class="seg" role="radiogroup" aria-label="우선순위">
@@ -92,7 +92,7 @@
       <fieldset class="fs">
         <legend>위치</legend>
         <label class="field"><span class="field-label">주소 <em>구글맵/네이버지도에서 복사해 붙여넣기</em></span>
-          <textarea class="input" id="pfAddr" name="address" rows="2" lang="ja" placeholder="福岡県福岡市博多区…">${esc(p.address)}</textarea></label>
+          <textarea class="input" id="pfAddr" name="address" rows="2" lang="${App.langAttr()}" placeholder="${esc(App.Loc.hints().addr)}">${esc(p.address)}</textarea></label>
         <div id="pfLoc"></div>
       </fieldset>
 
@@ -143,7 +143,7 @@
       <fieldset class="fs">
         <legend>결제 · 편의</legend>
         <div class="check-chips">
-          ${[['cash', '현금'], ['card', '카드'], ['ic', '교통IC카드'], ['taxfree', '면세'], ['kmenu', '한국어 메뉴']].map(([k, label]) =>
+          ${Object.entries(App.Places.PAY).map(([k, label]) =>
             `<label class="cchip"><input type="checkbox" data-pay="${k}" ${pay[k] ? 'checked' : ''}><span>${icon('check')}${label}</span></label>`).join('')}
         </div>
       </fieldset>
@@ -211,7 +211,7 @@
         const subList = $('#subList');
         const setCat = (c) => {
           form.dataset.cat = c;
-          subList.innerHTML = CAT[c].subs.map((s) => `<option value="${s}">`).join('');
+          subList.innerHTML = App.subsOf(c).map((s) => `<option value="${s}">`).join('');
           form.querySelector('.lbl-list').textContent = CAT[c].listLabel;
           $('#pfImgPrev').style.setProperty('--cc', CAT[c].color);
         };
