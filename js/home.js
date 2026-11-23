@@ -1,4 +1,4 @@
-/* 후쿠오카 여행 노트 — 메인 대시보드: 동선 지도 + 날짜별 타임라인 + 지금/다음 */
+/* 여행 노트 — 여행별 동선 대시보드: 동선 지도 + 날짜별 타임라인 + 지금/다음 */
 (function (App) {
   'use strict';
   const { S, esc, icon, CAT, CATS, DOW_JA, DOW_KO, md, mdDot, jstNow, diffDays, hasLoc, gmapDir, gmapRoute, statusNow, yen, krw, num } = App;
@@ -27,7 +27,7 @@
       : p.k === 'during' ? `<span class="dday-num">${p.idx + 1}일차</span><span>여행 중</span>`
       : `<span class="dday-num">끝</span><span>다녀왔어요</span>`;
     return `<div class="trip-head">
-      <div class="trip-mark" lang="ja" aria-hidden="true">福岡</div>
+      <div class="trip-mark" lang="ja" aria-hidden="true">${esc(S.mark())}</div>
       <div class="trip-txt">
         <p class="eyebrow">${first.slice(0, 4)} · ${dates.length - 1}박 ${dates.length}일</p>
         <h1>${esc(t.title || '후쿠오카')}</h1>

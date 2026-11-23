@@ -1,9 +1,9 @@
-/* 후쿠오카 여행 노트 — 서비스 워커
+/* 여행 노트 — 서비스 워커
    - 앱 화면(HTML/CSS/JS): 네트워크 우선, 끊기면 캐시 → 업데이트는 바로 반영되고 오프라인에서도 열림
    - 라이브러리·폰트(CDN): 캐시 우선 + 백그라운드 갱신
    - 지도 타일: 한 번 본 영역은 캐시 (최대 약 1,500장)
    - 동기화·주소 검색·날씨 API: 캐시하지 않음 */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL = `shell-${VERSION}`;
 const CDN = 'cdn-v1';
 const TILES = 'tiles-v1';
@@ -12,6 +12,7 @@ const SHELL_FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/core.js', 'js/store.js', 'js/config.js', 'js/geo.js', 'js/places.js', 'js/place-form.js',
   'js/plan.js', 'js/home.js', 'js/info.js', 'js/sync.js', 'js/app.js',
+  'js/auth.js', 'js/cloud.js', 'js/trips.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 const CDN_HOSTS = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];

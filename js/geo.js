@@ -1,9 +1,18 @@
-/* 후쿠오카 여행 노트 — 지도(Leaflet), 주소 검색, 구글맵 링크 해석, 날씨, 위치 선택기 */
+/* 여행 노트 — 지도(Leaflet), 주소 검색, 구글맵 링크 해석, 날씨, 위치 선택기 */
 (function (App) {
   'use strict';
   const { esc, icon, CAT, toHalf, hasLoc } = App;
-  const CENTER = [33.5902, 130.4017];
-  const FUKUOKA_BOX = '130.15,33.75,130.70,33.40';
+  const FUKUOKA = [33.5902, 130.4017];
+  // 지도 중심 · 검색 범위 · 날씨 위치는 지금 보고 있는 여행의 도시 기준 (기본: 후쿠오카)
+  function center() {
+    const c = App.S && App.S.get && App.S.get() && App.S.get().trip.center;
+    return c && Number.isFinite(c.lat) && Number.isFinite(c.lng) ? [c.lat, c.lng] : FUKUOKA;
+  }
+  function searchBox() {
+    const [lat, lng] = center();
+    if (lat === FUKUOKA[0] && lng === FUKUOKA[1]) return '130.15,33.75,130.70,33.40';
+    return [lng - 0.3, lat + 0.18, lng + 0.3, lat - 0.18].map((v) => v.toFixed(3)).join(',');
+  }
 
   /* ---------- 테마 / 타일 ---------- */
   function isDark() {
@@ -19,7 +28,7 @@
   }
   const maps = new Set();
   function createMap(el, opts = {}) {
-    const map = L.map(el, Object.assign({ zoomControl: false, attributionControl: true, center: CENTER, zoom: 13, zoomSnap: 0.5, maxZoom: 19 }, opts));
+    const map = L.map(el, Object.assign({ zoomControl: false, attributionControl: true, center: center(), zoom: 13, zoomSnap: 0.5, maxZoom: 19 }, opts));
     map.attributionControl.setPrefix(false);
     map._tile = tileLayer().addTo(map);
     el.classList.toggle('is-dark-tiles', isDark());
@@ -108,14 +117,15 @@
     return toHalf(q).replace(/(\d+(丁目|番地|番|号)?[\-の]?)+\s*$/u, '').replace(/[\s,]+$/, '').trim();
   }
   async function nominatim(q) {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=jp&accept-language=ko,ja&viewbox=${FUKUOKA_BOX}&q=${encodeURIComponent(q)}`;
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=jp&accept-language=ko,ja&viewbox=${searchBox()}&q=${encodeURIComponent(q)}`;
     const r = await fetch(url, { headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('nominatim ' + r.status);
     const data = await r.json();
     return data.map((d) => ({ lat: +d.lat, lng: +d.lon, title: d.name || d.display_name.split(',')[0], label: d.display_name }));
   }
   async function photon(q) {
-    const url = `https://photon.komoot.io/api/?limit=6&lat=${CENTER[0]}&lon=${CENTER[1]}&q=${encodeURIComponent(q)}`;
+    const [cLat, cLng] = center();
+    const url = `https://photon.komoot.io/api/?limit=6&lat=${cLat}&lon=${cLng}&q=${encodeURIComponent(q)}`;
     const r = await fetch(url);
     if (!r.ok) throw new Error('photon ' + r.status);
     const data = await r.json();
@@ -175,14 +185,15 @@
   };
   let weatherPromise = null;
   function weather(start, end) {
-    const key = 'fukuoka-trip:weather';
+    const key = (App.S.tripId() === App.S.LEGACY_ID ? 'fukuoka-trip' : 'trip:' + App.S.tripId()) + ':weather';
+    const [wLat, wLng] = center();
     if (weatherPromise) return weatherPromise;
     weatherPromise = (async () => {
       try {
         const cached = JSON.parse(localStorage.getItem(key) || 'null');
         if (cached && cached.start === start && cached.end === end && Date.now() - cached.at < 3 * 3600e3) return cached.data;
       } catch (e) { /* ignore */ }
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${CENTER[0]}&longitude=${CENTER[1]}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&start_date=${start}&end_date=${end}`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${wLat}&longitude=${wLng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo&start_date=${start}&end_date=${end}`;
       const r = await fetch(url);
       if (!r.ok) return null;
       const j = await r.json();
@@ -197,7 +208,7 @@
     })().catch(() => null);
     return weatherPromise;
   }
-  function resetWeather() { weatherPromise = null; try { localStorage.removeItem('fukuoka-trip:weather'); } catch (e) { /* ignore */ } }
+  function resetWeather() { weatherPromise = null; try { localStorage.removeItem((App.S.tripId() === App.S.LEGACY_ID ? 'fukuoka-trip' : 'trip:' + App.S.tripId()) + ':weather'); } catch (e) { /* ignore */ } }
 
   /* ---------- 위치 선택기 (장소 폼 · 숙소 폼에서 재사용) ---------- */
   function locPicker(root, { lat, lng, getQuery, onGmap, onChange }) {
@@ -218,7 +229,7 @@
       </div>`;
     const $ = (s) => root.querySelector(s);
     let cur = hasLoc({ lat, lng }) ? { lat, lng } : null;
-    const map = createMap($('.lp-map'), { zoom: cur ? 16 : 12, center: cur ? [cur.lat, cur.lng] : CENTER, scrollWheelZoom: false });
+    const map = createMap($('.lp-map'), { zoom: cur ? 16 : 12, center: cur ? [cur.lat, cur.lng] : center(), scrollWheelZoom: false });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     let marker = null;
     function paint(fly) {
@@ -283,5 +294,5 @@
     };
   }
 
-  App.Geo = { CENTER, createMap, whenSized, destroyMap, retheme, isDark, numIcon, dotIcon, stayIcon, pinIcon, locate, parseGmap, geocode, weather, resetWeather, locPicker, catColor };
+  App.Geo = { center, createMap, whenSized, destroyMap, retheme, isDark, numIcon, dotIcon, stayIcon, pinIcon, locate, parseGmap, geocode, weather, resetWeather, locPicker, catColor };
 })(window.App);

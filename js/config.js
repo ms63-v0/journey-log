@@ -4,4 +4,6 @@ window.TRIP_CONFIG = {
   supabaseUrl: 'https://uieewficbwyrcvwjsdvh.supabase.co',
   supabaseKey: 'sb_publishable_s7_8oLGsu9nzsbiic-z-yQ_WcFouNBF',
   siteUrl: 'https://ms63-v0.github.io/fukuoka-trip/',
+  // 구글 로그인: README의 '구글 로그인 켜기' 설정(구글 클라우드 + Supabase + accounts.sql)을 마친 뒤 true로 바꾸세요.
+  googleLogin: false,
 };

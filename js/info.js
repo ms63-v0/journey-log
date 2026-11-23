@@ -1,12 +1,13 @@
-/* 후쿠오카 여행 노트 — 준비 화면: 여행 정보, 항공, 숙소, 체크리스트, 정보 메모, 비상 연락처, 데이터 */
+/* 여행 노트 — 준비 화면: 여행 정보, 항공, 숙소, 체크리스트, 정보 메모, 비상 연락처, 데이터 */
 (function (App) {
   'use strict';
   const { S, UI, esc, icon, uid, num, krw, yen, md, DOW_KO, dowOf, hasLoc } = App;
-  let root = null;
+  let root = null, unsubCloud = null;
 
   const getPath = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
   function setPath(o, path, v) { const ks = path.split('.'); const last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; }
-  const syncWarn = () => (App.Sync.connected() ? '<br><strong>동기화된 다른 기기에서도 똑같이 바뀌어요.</strong>' : '');
+  const synced = () => App.Sync.connected() || (App.Cloud && App.Cloud.active());
+  const syncWarn = () => (synced() ? '<br><strong>동기화된 다른 기기에서도 똑같이 바뀌어요.</strong>' : '');
   const bind = (path, extra = '') => `data-bind="${path}" value="${esc(getPath(S.get(), path) ?? '')}" ${extra}`;
 
   /* ---------- 섹션 ---------- */
@@ -14,7 +15,10 @@
     const t = S.get().trip;
     return `<section class="card-sec" id="sec-trip">
       <h2 class="sec-h">${icon('calendar')}여행 정보</h2>
-      <label class="field"><span class="field-label">여행 이름</span><input class="input" ${bind('trip.title')} placeholder="후쿠오카"></label>
+      <div class="row2">
+        <label class="field"><span class="field-label">여행 이름</span><input class="input" ${bind('trip.title')} placeholder="후쿠오카"></label>
+        <label class="field"><span class="field-label">세로 표시 글자 <em>1~3자</em></span><input class="input" ${bind('trip.mark', 'maxlength="3"')} placeholder="${esc(S.markOf(Object.assign({}, t, { mark: '' }), S.tripId()))}"></label>
+      </div>
       <div class="row2">
         <label class="field"><span class="field-label">출발일</span><input type="date" class="input" id="tripStart" value="${t.start}"></label>
         <label class="field"><span class="field-label">돌아오는 날</span><input type="date" class="input" id="tripEnd" value="${t.end}"></label>
@@ -133,6 +137,19 @@
       </form>
     </section>`;
   }
+  function acctSec() {
+    if (!App.Auth || !App.Auth.configured()) return '';
+    const u = App.Auth.user();
+    return `<section class="card-sec" id="sec-acct">
+      <h2 class="sec-h">${icon('upload')}구글 계정 ${u && App.Cloud ? `<span class="sync-pill" data-sync="${App.Cloud.status()}"><i></i>${esc(App.Cloud.statusText().split(' · ')[0] || '')}</span>` : ''}</h2>
+      ${u ? `<div class="acct-card">${App.Auth.avatarHTML(u)}<div><strong>${esc(u.name || '구글 계정')}</strong><span class="muted small">${esc(u.email)}</span></div>
+          <button type="button" class="btn sm" data-act="auth-menu">계정</button></div>
+          <p class="muted small">모든 여행이 이 계정에 저장돼요. 같은 계정으로 로그인한 폰·PC에서 똑같이 보여요.</p>
+          <div class="data-btns"><button type="button" class="btn sm" data-act="cloud-now">${icon('download')}지금 계정과 맞추기</button></div>`
+        : `<p class="muted small">구글로 로그인하면 이 기기의 여행들이 계정에 저장되고, 다른 기기에서도 같은 계정으로 보여요. 로그인해도 이 기기 데이터는 지워지지 않아요.</p>
+          <div class="data-btns">${App.Auth.buttonHTML()}</div>`}
+    </section>`;
+  }
   function dataSec() {
     const m = S.get().meta;
     const updated = new Date(m.updatedAt);
@@ -143,12 +160,14 @@
           ${[['system', '시스템'], ['light', '라이트'], ['dark', '다크']].map(([k, v]) => `<label><input type="radio" name="theme" value="${k}" ${m.theme === k ? 'checked' : ''}><span>${v}</span></label>`).join('')}
         </div>
       </div>
-      <p class="muted small">${App.Sync.connected() ? '이 기기에 저장하고, 기기 동기화로 다른 기기와 자동으로 맞춰요.' : '지금은 이 브라우저에만 저장돼요. 다른 기기와 맞추려면 위의 기기 동기화를 켜세요.'} (마지막 저장 ${updated.toLocaleString('ko-KR')})</p>
+      <p class="muted small">${App.Cloud && App.Cloud.active() ? '이 기기에 저장하고, 구글 계정으로 다른 기기와 자동으로 맞춰요.' : App.Sync.connected() ? '이 기기에 저장하고, 기기 동기화로 다른 기기와 자동으로 맞춰요.' : '지금은 이 브라우저에만 저장돼요. 다른 기기와 맞추려면 구글 로그인이나 기기 동기화를 켜세요.'} (마지막 저장 ${updated.toLocaleString('ko-KR')})</p>
+      <p class="muted small">아래 내보내기·초기화는 지금 보고 있는 '${esc(S.get().trip.title || '여행')}' 여행에만 적용돼요.</p>
       <div class="data-btns">
         <button type="button" class="btn" data-act="data-export">${icon('download')}JSON 내보내기</button>
         <label class="btn">${icon('upload')}JSON 불러오기<input type="file" id="importFile" accept="application/json,.json" hidden></label>
         <button type="button" class="btn ghost" data-act="data-sample">예시 데이터 다시 보기</button>
         <button type="button" class="btn ghost danger-text" data-act="data-reset">${icon('trash')}모두 초기화</button>
+        ${S.tripId() !== S.LEGACY_ID && S.tripList().length > 1 ? `<button type="button" class="btn ghost danger-text" data-act="trip-delete">${icon('trash')}이 여행 삭제</button>` : ''}
       </div>
     </section>`;
   }
@@ -160,7 +179,7 @@
         <span class="save-state"><i></i><span data-save-state>${S.saveState()}</span></span></header>
       <div class="info-grid">
         <div class="info-col">${tripSec()}${flightSec()}${staySec()}</div>
-        <div class="info-col">${App.Sync.sectionHTML()}${checklistSec()}${notesSec()}${contactsSec()}${dataSec()}</div>
+        <div class="info-col">${acctSec()}${App.Sync.sectionHTML()}${checklistSec()}${notesSec()}${contactsSec()}${dataSec()}</div>
       </div>
     </div>`;
     wire();
@@ -315,7 +334,7 @@
     const blob = new Blob([S.exportData()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `fukuoka-trip-${App.jstNow().date}.json`;
+    a.download = `${S.tripId() === S.LEGACY_ID ? 'fukuoka' : 'trip-' + S.tripId()}-trip-${App.jstNow().date}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     App.toast('JSON 파일로 내보냈어요');
@@ -329,9 +348,23 @@
     if (ok) { S.resetAll(); App.toast('초기화했어요'); }
   });
 
+  App.on('cloud-now', () => { if (App.Cloud) App.Cloud.reconcile({ quiet: false }); });
+  App.on('trip-delete', async () => {
+    const t = S.get().trip;
+    const ok = await UI.confirm({ title: '이 여행 삭제', body: `'${esc(t.title || '여행')}' 여행의 장소·일정·메모를 모두 지워요. 되돌릴 수 없어요.${App.Cloud && App.Cloud.active() ? '<br><strong>구글 계정의 다른 기기에서도 사라져요.</strong>' : ''}`, ok: '삭제', danger: true });
+    if (!ok) return;
+    const id = S.tripId();
+    if (App.Cloud && App.Cloud.active()) App.Cloud.forget(id);
+    if (S.removeTrip(id)) {
+      try { sessionStorage.setItem('trips:flash', `'${t.title || '여행'}' 여행을 삭제했어요`); } catch (e) { /* ignore */ }
+      location.hash = '#trips';
+      location.reload();
+    }
+  });
+
   App.Info = {
-    mount(el) { root = el; render(); },
-    unmount() { root = null; },
+    mount(el) { root = el; render(); if (App.Cloud) unsubCloud = App.Cloud.subscribe(() => rerender('sec-acct', acctSec)); },
+    unmount() { root = null; if (unsubCloud) unsubCloud(); unsubCloud = null; },
     refresh() { if (!root) return; const y = window.scrollY; render(); window.scrollTo(0, y); },
   };
 })(window.App);

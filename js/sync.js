@@ -1,4 +1,6 @@
-/* 후쿠오카 여행 노트 — 기기 간 동기화 (Supabase RPC + 동기화 코드)
+/* 여행 노트 — 기기 간 동기화 (Supabase RPC + 동기화 코드)
+   - 여행마다 따로 동작해요. 처음 쓰던 후쿠오카 여행은 예전과 같은 코드·같은 서버 행을 그대로 써요.
+   - 구글 로그인 중에는 계정 동기화(cloud.js)가 대신하고, 이 코드 동기화는 쉬어요. 서버의 기존 데이터는 그대로 남아요.
    - 로컬(localStorage)이 항상 원본이고, 저장할 때마다 몇 초 뒤 클라우드로 올려요.
    - 앱을 열거나 다시 볼 때, 그리고 1분마다 클라우드 버전을 확인해서 더 새로우면 받아요.
    - 두 기기가 동시에 고쳐서 버전이 어긋나면 어느 쪽을 남길지 물어봐요. */
@@ -6,11 +8,11 @@
   'use strict';
   const { S, UI, esc, icon } = App;
   const CFG = window.TRIP_CONFIG || {};
-  const META_KEY = 'fukuoka-trip:sync';
+  let metaKey = 'fukuoka-trip:sync';
   const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32 (I, L, O, U 제외)
 
-  let meta = readMeta();          // { code, version, dirty, lastSync }
-  let status = meta.code ? 'idle' : 'off';
+  let meta = {};                  // { code, version, dirty, lastSync } — init()에서 지금 여행 것을 읽음
+  let status = 'off';
   let lastError = '';
   let busy = false;
   let pushTimer = null;
@@ -19,10 +21,11 @@
   const listeners = new Set();
 
   const configured = () => !!(CFG.supabaseUrl && CFG.supabaseKey);
-  const connected = () => configured() && !!meta.code;
+  const paused = () => !!(App.Auth && App.Auth.signedIn());
+  const connected = () => configured() && !!meta.code && !paused();
 
-  function readMeta() { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch (e) { return {}; } }
-  function writeMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) { /* ignore */ } }
+  function readMeta() { try { return JSON.parse(localStorage.getItem(metaKey)) || {}; } catch (e) { return {}; } }
+  function writeMeta() { try { localStorage.setItem(metaKey, JSON.stringify(meta)); } catch (e) { /* ignore */ } }
   function setStatus(s, err = '') { status = s; lastError = err; paint(); listeners.forEach((fn) => fn()); }
 
   /* ---------- 코드 ---------- */
@@ -216,6 +219,12 @@
       return `<section class="card-sec" id="sec-sync"><h2 class="sec-h">${icon('upload')}기기 동기화</h2>
         <p class="muted small">동기화 서버가 아직 설정되지 않았어요. <span class="mono">js/config.js</span>에 Supabase 주소와 공개 키를 넣으면 켜져요.</p></section>`;
     }
+    if (paused()) {
+      return `<section class="card-sec" id="sec-sync"><h2 class="sec-h">${icon('upload')}동기화 코드</h2>
+        <p class="muted small">구글 계정으로 동기화하는 동안 동기화 코드는 쉬고 있어요.${meta.code ? ' 예전에 코드로 올린 데이터는 서버에 그대로 남아 있고, 로그아웃하면 다시 코드로 동기화해요.' : ''}</p>
+        ${meta.code ? `<div class="sync-code"><span class="eyebrow">이 여행의 예전 동기화 코드</span><strong class="mono">${esc(prettyCode(meta.code))}</strong></div>` : ''}
+      </section>`;
+    }
     if (!meta.code) {
       return `<section class="card-sec" id="sec-sync"><h2 class="sec-h">${icon('upload')}기기 동기화</h2>
         <p class="muted small">PC에서 입력한 내용을 폰에서 바로 보려면 한 기기에서 동기화를 시작하고, 다른 기기에서 그 코드로 연결하세요.</p>
@@ -313,6 +322,7 @@
     if (!pendingCode || !configured()) return;
     const code = pendingCode;
     pendingCode = null;
+    if (paused()) { App.toast('구글 로그인 중에는 동기화 코드 연결을 쓰지 않아요. 같은 계정으로 로그인하면 여행이 보여요.'); return; }
     if (meta.code === code) { App.toast('이미 이 코드로 연결돼 있어요'); return; }
     const ok = await UI.confirm({
       title: '이 기기를 연결할까요?',
@@ -324,6 +334,9 @@
 
   /* ---------- 시작 ---------- */
   function init() {
+    metaKey = S.tripId() === S.LEGACY_ID ? 'fukuoka-trip:sync' : `trip:${S.tripId()}:sync`;
+    meta = readMeta();
+    status = meta.code ? 'idle' : 'off';
     S.onSave((origin) => {
       if (!connected() || origin !== 'local') return;
       editSeq++;

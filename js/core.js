@@ -1,4 +1,4 @@
-/* 후쿠오카 여행 노트 — 공통 유틸리티, 아이콘, 시트(레이어) 시스템 */
+/* 여행 노트 — 공통 유틸리티, 아이콘, 시트(레이어) 시스템 */
 window.App = window.App || {};
 (function (App) {
   'use strict';
@@ -177,6 +177,7 @@ window.App = window.App || {};
     map: '<path d="m9 4.5-5 2v13l5-2 6 2 5-2v-13l-5 2-6-2Z"/><path d="M9 4.5v13M15 6.5v13"/>',
     list: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
     calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="M7.5 13.5h3M7.5 16.5h6"/>',
+    suitcase: '<rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5v2M3.5 12.5h17M10 12.5v2h4v-2"/>',
     note: '<path d="M6 3.5h9l4 4v13H6Z"/><path d="M14.5 3.5v4.5H19"/><path d="M9 12h7M9 15.5h7"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>',

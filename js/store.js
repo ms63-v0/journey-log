@@ -1,10 +1,18 @@
-/* 후쿠오카 여행 노트 — 데이터 저장소 (localStorage) + 예시 데이터 */
+/* 여행 노트 — 데이터 저장소 (localStorage) + 여러 여행 목록 + 예시 데이터
+   - 여행 하나 = 예전과 똑같은 모양의 데이터 하나. 처음부터 쓰던 '후쿠오카' 여행은 예전 키(fukuoka-trip:v1)를 그대로 써요.
+   - 새 여행은 trip:<id>:v1 키에 따로 저장하고, 목록은 trips:index 에 둬요. */
 (function (App) {
   'use strict';
   const { uid, clone, DOW_KEYS, dateRange, dowOf, hasLoc, closuresOn } = App;
 
-  const KEY = 'fukuoka-trip:v1';
   const SCHEMA = 1;
+  const LEGACY_ID = 'fukuoka';
+  const LEGACY_KEY = 'fukuoka-trip:v1';   // 기존 데이터 — 키 이름과 모양을 바꾸지 않아요
+  const INDEX_KEY = 'trips:index';
+  const CUR_KEY = 'trips:current';
+  const keyOf = (id) => (id === LEGACY_ID ? LEGACY_KEY : `trip:${id}:v1`);
+  let KEY = LEGACY_KEY;
+  let curId = LEGACY_ID;
   let state = null;
   const listeners = new Set();
 
@@ -195,7 +203,89 @@
   function ensureDays(s) {
     dateRange(s.trip.start, s.trip.end).forEach((d) => { if (!s.days[d]) s.days[d] = { memo: '', items: [] }; });
   }
+  /* ---------- 여행 목록 ---------- */
+  function readIndex() {
+    try {
+      const a = JSON.parse(localStorage.getItem(INDEX_KEY) || 'null');
+      if (Array.isArray(a) && a.length) return a.filter((t) => t && t.id);
+    } catch (e) { /* ignore */ }
+    return [{ id: LEGACY_ID, createdAt: 0 }];
+  }
+  function writeIndex(list) { try { localStorage.setItem(INDEX_KEY, JSON.stringify(list)); } catch (e) { /* ignore */ } }
+  function currentTripId() {
+    const ids = readIndex().map((t) => t.id);
+    let id = null;
+    try { id = localStorage.getItem(CUR_KEY); } catch (e) { /* ignore */ }
+    return ids.includes(id) ? id : ids[0];
+  }
+  // 저장된 여행 하나를 읽기만 함 (지금 보고 있는 여행이면 메모리의 최신 상태)
+  function readTrip(id) {
+    if (id === curId && state) return state;
+    try { const raw = localStorage.getItem(keyOf(id)); return raw ? normalize(JSON.parse(raw)) : null; } catch (e) { return null; }
+  }
+  function rawTrip(id) { try { return localStorage.getItem(keyOf(id)); } catch (e) { return null; } }
+  function tripList() {
+    return readIndex().map((t) => ({ id: t.id, createdAt: t.createdAt || 0, data: readTrip(t.id), current: t.id === curId })).filter((t) => t.data);
+  }
+  // 동기화로 받은 여행 데이터 쓰기 (다른 여행은 저장소에 바로, 지금 여행은 화면까지 교체)
+  function writeTrip(id, obj) {
+    if (!readIndex().some((t) => t.id === id)) writeIndex([...readIndex(), { id, createdAt: Date.now() }]);
+    if (id === curId) { replaceAll(obj); return; }
+    const prev = readTrip(id);
+    const next = normalize(obj);
+    if (prev && prev.meta) next.meta.theme = prev.meta.theme;
+    localStorage.setItem(keyOf(id), JSON.stringify(next));
+  }
+  function tripSnapshot(id) {
+    const s = id === curId ? clone(state) : readTrip(id);
+    if (!s) return null;
+    delete s.meta.theme;
+    return s;
+  }
+  function createTrip({ title, start, end, center, mark }) {
+    const id = uid('t');
+    const s = emptyState();
+    s.trip.title = title;
+    s.trip.start = start; s.trip.end = end;
+    s.days = {};
+    dateRange(start, end).forEach((d) => (s.days[d] = { memo: '', items: [] }));
+    if (center && Number.isFinite(center.lat)) s.trip.center = { lat: center.lat, lng: center.lng };
+    if (mark) s.trip.mark = mark;
+    if (!/후쿠오카|福岡/.test(title)) {
+      s.info.flights.out.arrAirport = '';
+      s.info.flights.back.depAirport = '';
+      s.info.contacts = s.info.contacts.filter((c) => !/후쿠오카/.test(c.name));
+    }
+    s.meta.theme = state ? state.meta.theme : 'system';
+    localStorage.setItem(keyOf(id), JSON.stringify(s));
+    writeIndex([...readIndex(), { id, createdAt: Date.now() }]);
+    return id;
+  }
+  // 처음 쓰던 후쿠오카 여행은 앱에서 지울 수 없어요 (기존 데이터 보호)
+  function removeTrip(id) {
+    if (id === LEGACY_ID) return false;
+    const rest = readIndex().filter((t) => t.id !== id);
+    if (!rest.length) return false;
+    writeIndex(rest);
+    try { localStorage.removeItem(keyOf(id)); localStorage.removeItem(`trip:${id}:sync`); } catch (e) { /* ignore */ }
+    if (id === curId) { try { localStorage.setItem(CUR_KEY, rest[0].id); } catch (e) { /* ignore */ } }
+    return true;
+  }
+  function switchTrip(id, hash = '#home') {
+    try { localStorage.setItem(CUR_KEY, id); } catch (e) { /* ignore */ }
+    if (location.hash === hash) location.reload();
+    else { location.hash = hash; location.reload(); }
+  }
+  // 세로 글자 표시 (기본: 후쿠오카 → 福岡, 그 밖에는 이름 앞 두 글자)
+  function markOf(t, id) {
+    if (t && t.mark) return t.mark;
+    if (id === LEGACY_ID || /후쿠오카/.test((t && t.title) || '')) return '福岡';
+    return ((t && t.title) || '여행').replace(/\s+/g, '').slice(0, 2);
+  }
+
   function load() {
+    curId = currentTripId();
+    KEY = keyOf(curId);
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) { state = normalize(JSON.parse(raw)); return 'stored'; }
@@ -341,7 +431,9 @@
   }
 
   App.S = {
-    load, save, commit, subscribe, onSave, snapshot, replaceAll, get, tripDates, days, day, places, place, scheduleOf, resolve, itemTitle, stayLoc, tripClosures,
+    load, save, commit, subscribe, onSave, snapshot, replaceAll, get,
+    tripId: () => curId, key: () => KEY, LEGACY_ID, keyOf, tripList, readTrip, rawTrip, writeTrip, tripSnapshot, createTrip, removeTrip, switchTrip, markOf,
+    mark: () => markOf(state && state.trip, curId), tripDates, days, day, places, place, scheduleOf, resolve, itemTitle, stayLoc, tripClosures,
     upsertPlace, removePlace, patchPlace, addItem, saveItem, removeItem, moveItem, sortDay, setTripDates,
     clearSample, loadSample, resetAll, exportData, importData, blankPlace, blankItem, hasLoc,
     saveState: () => saveState,
