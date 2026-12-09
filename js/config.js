@@ -3,7 +3,7 @@
 window.TRIP_CONFIG = {
   supabaseUrl: 'https://uieewficbwyrcvwjsdvh.supabase.co',
   supabaseKey: 'sb_publishable_s7_8oLGsu9nzsbiic-z-yQ_WcFouNBF',
-  siteUrl: 'https://ms63-v0.github.io/fukuoka-trip/',
+  siteUrl: 'https://ms63-v0.github.io/journey-log/',
   // 구글 로그인: README의 '구글 로그인 켜기' 설정(구글 클라우드 + Supabase + accounts.sql)을 마친 뒤 true로 바꾸세요.
   googleLogin: true,
   // 계정별 분리: 처음부터 이 앱을 쓰던 기기 데이터(예전 후쿠오카 여행 등)의 주인 계정 id (Supabase Auth 사용자 id).
