@@ -145,7 +145,7 @@
             ${feat('globe', '내 발자취', '다녀온 나라와 장소가 차곡차곡 쌓여요')}
           </ul>
           <div class="wl-cta">${App.Auth.buttonHTML('wl-google')}</div>
-          <p class="wl-fine">처음이면 Google 계정으로 바로 가입돼요. 여행은 계정마다 따로 저장돼서 다른 사람에게 보이지 않아요.</p>
+          <p class="wl-fine">처음이면 Google 계정으로 바로 가입돼요. 여행은 계정마다 따로 저장돼서 다른 사람에게 보이지 않아요. <a href="privacy.html">개인정보처리방침</a></p>
         </div>
       </main>`;
     const flash = takeFlash();

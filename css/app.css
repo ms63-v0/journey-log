@@ -1213,6 +1213,7 @@ html[data-route="trips"] .topbar .brand.is-trip, html[data-route="trips"] .topba
 .wl-cta .btn.wl-google { width: 100%; min-height: 52px; border-radius: 99px; font-size: var(--t-l); justify-content: center; border-color: var(--line-2); }
 .wl-cta .btn.wl-google:active { transform: scale(.97); }
 .wl-fine { margin-top: 14px; font-size: var(--t-xs); color: var(--ink-3); line-height: 1.5; }
+.wl-fine a { color: var(--ink-2); white-space: nowrap; }
 
 /* ---------- 여행이 아직 없는 계정 ---------- */
 [data-notrip] .tabbar, [data-notrip] .rail-nav, [data-notrip] .rail-cats, [data-notrip] .trip-pick,
