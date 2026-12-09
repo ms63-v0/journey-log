@@ -89,10 +89,12 @@
   function parse() {
     const h = location.hash.replace(/^#/, '');
     const [name, arg] = h.split('-');
+    if (!S.hasTrip()) return { name: 'trips', arg: undefined };   // 여행이 없으면 내 여행 화면만
     return VIEWS()[name] ? { name, arg } : { name: 'trips', arg: undefined };
   }
   function sync() {
     if (App.UI.layers.length) return; // 시트가 열려 있으면 화면 전환을 미룸
+    if (!document.getElementById('view')) return; // 로그인 화면
     const r = parse();
     const key = `${r.name}-${r.arg || ''}`;
     if (key === currentKey) return;
@@ -121,16 +123,51 @@
   App.router = { sync, current: () => currentName };
   App.applyTheme = applyTheme;
 
+  /* ---------- 로그인 화면 (계정마다 여행이 따로 저장돼요) ---------- */
+  function takeFlash() {
+    let flash = null;
+    try { flash = sessionStorage.getItem('trips:flash'); sessionStorage.removeItem('trips:flash'); } catch (e) { /* ignore */ }
+    return flash;
+  }
+  function welcome() {
+    document.title = APP_NAME;
+    document.documentElement.dataset.route = 'welcome';
+    const feat = (ic, t, d) => `<li>${icon(ic)}<div><strong>${t}</strong><span>${d}</span></div></li>`;
+    document.getElementById('app').innerHTML = `
+      <main class="welcome">
+        <div class="wl-card">
+          <div class="wl-cover cover" aria-hidden="true"><span class="cover-mark" lang="ja">旅</span></div>
+          <h1 class="wl-title">${APP_NAME}</h1>
+          <p class="wl-lead">가고 싶은 곳을 모으고, 하루하루 동선을 짜고,<br>다녀온 여행을 한곳에 남겨요.</p>
+          <ul class="wl-feats">
+            ${feat('suitcase', '여행마다 따로', '도시만 고르면 통화 · 현지 시간 · 준비 목록을 맞춰 드려요')}
+            ${feat('map', '지도 위 동선', '저장한 장소와 하루 일정을 지도에서 한눈에')}
+            ${feat('globe', '내 발자취', '다녀온 나라와 장소가 차곡차곡 쌓여요')}
+          </ul>
+          <div class="wl-cta">${App.Auth.buttonHTML('wl-google')}</div>
+          <p class="wl-fine">처음이면 Google 계정으로 바로 가입돼요. 여행은 계정마다 따로 저장돼서 다른 사람에게 보이지 않아요.</p>
+        </div>
+      </main>`;
+    const flash = takeFlash();
+    if (flash && flash !== 'login-ok') setTimeout(() => App.toast(flash), 300);
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
   /* ---------- 시작 ---------- */
   async function start() {
     // 구글 로그인에서 돌아온 경우: 토큰을 받고 깨끗한 주소로 다시 열어요
     if (App.Auth && (await App.Auth.handleRedirect())) return;
+    if (App.Auth && App.Auth.configured()) {
+      if (!App.Auth.signedIn()) { welcome(); return; }
+      S.useAccount(App.Auth.user());   // 이 계정의 저장 공간만 열어요
+    }
     if (!window.L) {
       document.getElementById('app').innerHTML = '<p class="boot-error">지도 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.</p>';
       return;
     }
     S.load();
-    App.Sync.init();
+    document.documentElement.toggleAttribute('data-notrip', !S.hasTrip());
+    if (S.hasTrip()) App.Sync.init();
     if (history.state && history.state.layer) history.replaceState({ layer: 0 }, '');
     shell();
     applyTheme();
@@ -144,9 +181,8 @@
     window.addEventListener('resize', App.debounce(() => { if (current && current.resize) current.resize(); }, 200));
     App.Sync.paint();
     if (App.Cloud) App.Cloud.init();
-    let flash = null;
-    try { flash = sessionStorage.getItem('trips:flash'); sessionStorage.removeItem('trips:flash'); } catch (e) { /* ignore */ }
-    if (flash) setTimeout(() => App.toast(flash === 'login-ok' ? '구글 계정으로 로그인했어요. 여행을 계정과 맞추는 중이에요.' : flash), 300);
+    const flash = takeFlash();
+    if (flash) setTimeout(() => App.toast(flash === 'login-ok' ? (S.hasTrip() ? '로그인했어요. 여행을 계정과 맞추는 중이에요.' : '환영해요! 첫 여행을 만들어 보세요.') : flash), 300);
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       navigator.serviceWorker.register('sw.js').catch((e) => console.warn('service worker', e));
     }

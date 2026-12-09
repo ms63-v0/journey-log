@@ -334,7 +334,7 @@
 
   /* ---------- 시작 ---------- */
   function init() {
-    metaKey = S.tripId() === S.LEGACY_ID ? 'fukuoka-trip:sync' : `trip:${S.tripId()}:sync`;
+    metaKey = S.isOwner() && S.tripId() === S.LEGACY_ID ? 'fukuoka-trip:sync' : S.nsKey(`trip:${S.tripId()}:sync`);
     meta = readMeta();
     status = meta.code ? 'idle' : 'off';
     S.onSave((origin) => {

@@ -7,10 +7,10 @@
   'use strict';
   const { S, UI, esc } = App;
   const CFG = window.TRIP_CONFIG || {};
-  const META_KEY = 'trips:cloud';
+  const metaKey = () => S.nsKey('trips:cloud');   // 계정 공간마다 따로 (store.js 참고)
   const listeners = new Set();
 
-  let meta = readMeta();   // { uid, trips: { [id]: { v, dirty } }, removed: [id] }
+  let meta = {};           // { uid, trips: { [id]: { v, dirty } }, removed: [id] } — init()에서 읽어요
   let status = 'off';      // off | idle | waiting | pushing | pulling | offline | error | conflict
   let lastError = '';
   let busy = false;
@@ -20,8 +20,8 @@
   let prompting = false;
 
   const active = () => App.Auth && App.Auth.signedIn();
-  function readMeta() { try { return JSON.parse(localStorage.getItem(META_KEY)) || {}; } catch (e) { return {}; } }
-  function writeMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) { /* ignore */ } }
+  function readMeta() { try { return JSON.parse(localStorage.getItem(metaKey())) || {}; } catch (e) { return {}; } }
+  function writeMeta() { try { localStorage.setItem(metaKey(), JSON.stringify(meta)); } catch (e) { /* ignore */ } }
   function tm(id) { meta.trips = meta.trips || {}; return (meta.trips[id] = meta.trips[id] || {}); }
   function setStatus(s, err = '') { status = s; lastError = err; paint(); listeners.forEach((fn) => fn()); }
 
@@ -163,7 +163,7 @@
         if (R.deleted) {
           if (m.linked && !m.dirty) {
             // 다른 기기에서 지운 여행: 지금 보고 있는 여행이 아니면 이 기기 목록에서도 빼요 (처음 후쿠오카 여행은 제외)
-            if (id !== S.LEGACY_ID && id !== S.tripId() && S.removeTrip(id)) { delete meta.trips[id]; writeMeta(); changed = true; }
+            if (!(S.isOwner() && id === S.LEGACY_ID) && id !== S.tripId() && S.removeTrip(id)) { delete meta.trips[id]; writeMeta(); changed = true; }
           }
           else await pushTrip(id, true); // 이 기기에서 계속 쓰던 여행이면 되살림
           continue;
@@ -193,6 +193,11 @@
       setStatus(e.auth ? 'off' : navigator.onLine ? 'error' : 'offline', e.message);
     } finally {
       busy = false;
+    }
+    if (changed && !S.hasTrip()) {
+      // 여행이 없던 기기에서 계정 여행을 처음 받았으면 그 여행으로 다시 열어요
+      const first = S.tripList()[0];
+      if (first) { S.switchTrip(first.id, '#trips'); return; }
     }
     if (changed && App.Trips) App.Trips.refresh();
   }
@@ -246,9 +251,10 @@
   /* ---------- 시작 ---------- */
   function init() {
     if (!active()) return;
+    meta = readMeta();
     setStatus('idle');
     S.onSave((origin) => {
-      if (!active() || origin !== 'local') return;
+      if (!active() || origin !== 'local' || !S.hasTrip()) return;
       editSeq++;
       tm(S.tripId()).dirty = true;
       writeMeta();
@@ -260,7 +266,9 @@
     window.addEventListener('online', () => reconcile());
     window.addEventListener('offline', () => setStatus('offline'));
     window.addEventListener('pagehide', () => {
-      const id = S.tripId(), m = tm(id);
+      const id = S.tripId();
+      if (!id) return;
+      const m = tm(id);
       if (!active() || !m.dirty || !m.linked) return;
       try { pushRemote(id, S.tripSnapshot(id), m.v ?? null, { keepalive: true }).catch(() => {}); } catch (e) { /* best effort */ }
     });

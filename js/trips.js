@@ -98,7 +98,7 @@
     return `<article class="hero is-empty">
       <div class="hero-media"><span class="cover is-hero"><span class="cover-mark" lang="ja">旅</span></span></div>
       <div class="hero-body">
-        <p class="hero-kicker">첫 여행</p>
+        <p class="hero-kicker">${App.Auth && App.Auth.signedIn() ? `${esc((App.Auth.user().name || '').split(' ')[0] || '여행자')}님, 반가워요` : '첫 여행'}</p>
         <h2>어디로 떠나세요?</h2>
         <p class="hero-dates">도시를 고르면 나라 · 통화 · 현지 시간 · 준비 목록까지 알아서 맞춰 드려요.</p>
         <button type="button" class="btn primary pill" data-act="trip-add">${icon('plus')}새 여행 계획하기</button>
@@ -153,7 +153,7 @@
     const after = all.filter((t) => t.s.ph.k === 'after').sort(byStart(-1));
     const up = [...during, ...before];
     const feature = during[0] || before[0] || after[0] || null;
-    if (!tab || (tab === 'up' && !up.length && after.length) || (tab === 'past' && !after.length && up.length)) tab = up.length ? 'up' : 'past';
+    if (!tab || (tab === 'up' && !up.length && after.length) || (tab === 'past' && !after.length && up.length)) tab = up.length || !after.length ? 'up' : 'past';
     const list = tab === 'up' ? up : after;
     const today = App.nowIn('Asia/Seoul');
     const [, mm, dd] = today.date.split('-').map(Number);

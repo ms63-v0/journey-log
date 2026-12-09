@@ -1,6 +1,8 @@
 /* Journey Log — 데이터 저장소 (localStorage) + 여러 여행 목록 + 예시 데이터
    - 여행 하나 = 예전과 똑같은 모양의 데이터 하나. 처음부터 쓰던 '후쿠오카' 여행은 예전 키(fukuoka-trip:v1)를 그대로 써요.
-   - 새 여행은 trip:<id>:v1 키에 따로 저장하고, 목록은 trips:index 에 둬요. */
+   - 새 여행은 trip:<id>:v1 키에 따로 저장하고, 목록은 trips:index 에 둬요.
+   - 계정별 분리: 로그인한 계정마다 저장 공간(키 앞머리)이 달라요. 처음부터 이 기기에 있던 데이터(앞머리 없음)는
+     config.js 의 ownerUid 계정 것으로만 보여요. 다른 계정은 u:<계정 id>: 공간을 쓰고, 서로의 여행을 볼 수 없어요. */
 (function (App) {
   'use strict';
   const { uid, clone, DOW_KEYS, dateRange, dowOf, hasLoc, closuresOn } = App;
@@ -8,9 +10,48 @@
   const SCHEMA = 1;
   const LEGACY_ID = 'fukuoka';
   const LEGACY_KEY = 'fukuoka-trip:v1';   // 기존 데이터 — 키 이름과 모양을 바꾸지 않아요
-  const INDEX_KEY = 'trips:index';
-  const CUR_KEY = 'trips:current';
-  const keyOf = (id) => (id === LEGACY_ID ? LEGACY_KEY : `trip:${id}:v1`);
+  // 계정 공간: owner = 처음부터 쓰던 기기 데이터의 주인 (앞머리 없는 예전 키를 그대로 씀)
+  let ns = '';
+  let owner = true;
+  const nsKey = (name) => ns + name;
+  const INDEX = () => nsKey('trips:index');
+  const CUR = () => nsKey('trips:current');
+  const keyOf = (id) => (owner && id === LEGACY_ID ? LEGACY_KEY : nsKey(`trip:${id}:v1`));
+  function useAccount(user) {
+    const CFG = window.TRIP_CONFIG || {};
+    if (user && CFG.ownerUid) splitForeign(CFG.ownerUid);
+    owner = !user || !CFG.ownerUid || user.id === CFG.ownerUid;
+    ns = owner ? '' : `u:${user.id}:`;
+  }
+  // 계정 분리 전에 이 기기에서 다른 계정으로 로그인해 쓴 적이 있으면, 그 계정과 맞춰 둔 여행은 그 계정 공간으로 옮겨요.
+  // (주인 계정이 로그인했을 때 남의 여행을 자기 계정에 올리지 않도록. 처음 후쿠오카 여행은 주인 것이라 그대로 둬요)
+  function splitForeign(ownerUid) {
+    let m = null;
+    try { m = JSON.parse(localStorage.getItem('trips:cloud') || 'null'); } catch (e) { return; }
+    if (!m || !m.uid || m.uid === ownerUid) return;
+    const other = `u:${m.uid}:`;
+    const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
+    const ids = Object.keys(m.trips || {}).filter((id) => id !== LEGACY_ID);
+    const mine = read('trips:index', null);
+    const theirs = read(other + 'trips:index', []);
+    try {
+      ids.forEach((id) => {
+        const raw = localStorage.getItem(`trip:${id}:v1`);
+        if (raw && !localStorage.getItem(`${other}trip:${id}:v1`)) localStorage.setItem(`${other}trip:${id}:v1`, raw);
+        if (raw && !theirs.some((t) => t.id === id)) theirs.push({ id, createdAt: Date.now() });
+        localStorage.removeItem(`trip:${id}:v1`);
+      });
+      localStorage.setItem(other + 'trips:index', JSON.stringify(theirs));
+      if (Array.isArray(mine)) localStorage.setItem('trips:index', JSON.stringify(mine.filter((t) => t && !ids.includes(t.id))));
+      if (ids.includes(localStorage.getItem('trips:current'))) localStorage.removeItem('trips:current');
+      if (!localStorage.getItem(other + 'trips:cloud')) {
+        const mm = Object.assign({}, m, { trips: Object.assign({}, m.trips) });
+        delete mm.trips[LEGACY_ID];
+        localStorage.setItem(other + 'trips:cloud', JSON.stringify(mm));
+      }
+      localStorage.removeItem('trips:cloud');   // 주인 계정은 처음부터 다시 맞춰요 (몰래 덮어쓰지 않고 비교해서 물어봄)
+    } catch (e) { console.warn('계정 분리 중 저장 공간 오류', e); }
+  }
   let KEY = LEGACY_KEY;
   let curId = LEGACY_ID;
   let state = null;
@@ -209,21 +250,21 @@
   /* ---------- 여행 목록 ---------- */
   function readIndex() {
     try {
-      const a = JSON.parse(localStorage.getItem(INDEX_KEY) || 'null');
-      if (Array.isArray(a) && a.length) return a.filter((t) => t && t.id);
+      const a = JSON.parse(localStorage.getItem(INDEX()) || 'null');
+      if (Array.isArray(a) && (a.length || !owner)) return a.filter((t) => t && t.id);
     } catch (e) { /* ignore */ }
-    return [{ id: LEGACY_ID, createdAt: 0 }];
+    return owner ? [{ id: LEGACY_ID, createdAt: 0 }] : [];   // 새 계정은 빈 목록에서 시작
   }
-  function writeIndex(list) { try { localStorage.setItem(INDEX_KEY, JSON.stringify(list)); } catch (e) { /* ignore */ } }
+  function writeIndex(list) { try { localStorage.setItem(INDEX(), JSON.stringify(list)); } catch (e) { /* ignore */ } }
   function currentTripId() {
     const ids = readIndex().map((t) => t.id);
     let id = null;
-    try { id = localStorage.getItem(CUR_KEY); } catch (e) { /* ignore */ }
-    return ids.includes(id) ? id : ids[0];
+    try { id = localStorage.getItem(CUR()); } catch (e) { /* ignore */ }
+    return ids.includes(id) ? id : (ids[0] || null);
   }
   // 저장된 여행 하나를 읽기만 함 (지금 보고 있는 여행이면 메모리의 최신 상태)
   function readTrip(id) {
-    if (id === curId && state) return state;
+    if (id && id === curId && state) return state;
     try { const raw = localStorage.getItem(keyOf(id)); return raw ? normalize(JSON.parse(raw)) : null; } catch (e) { return null; }
   }
   function rawTrip(id) { try { return localStorage.getItem(keyOf(id)); } catch (e) { return null; } }
@@ -233,7 +274,7 @@
   // 동기화로 받은 여행 데이터 쓰기 (다른 여행은 저장소에 바로, 지금 여행은 화면까지 교체)
   function writeTrip(id, obj) {
     if (!readIndex().some((t) => t.id === id)) writeIndex([...readIndex(), { id, createdAt: Date.now() }]);
-    if (id === curId) { replaceAll(obj); return; }
+    if (id && id === curId) { replaceAll(obj); return; }
     const prev = readTrip(id);
     const next = normalize(obj);
     if (prev && prev.meta) next.meta.theme = prev.meta.theme;
@@ -285,30 +326,39 @@
     const mine = d.places.some((p) => !p.sample) || Object.values(d.days).some((x) => (x.items || []).some((i) => !i.sample));
     return !mine;
   }
-  const canRemove = (id) => readIndex().length > 1 && (id !== LEGACY_ID || sampleOnly(id));
+  const canRemove = (id) => (owner ? readIndex().length > 1 && (id !== LEGACY_ID || sampleOnly(id)) : readIndex().some((t) => t.id === id));
   function removeTrip(id) {
     if (!canRemove(id)) return false;
     const rest = readIndex().filter((t) => t.id !== id);
-    if (!rest.length) return false;
+    if (!rest.length && owner) return false;
     writeIndex(rest);
-    try { localStorage.removeItem(keyOf(id)); localStorage.removeItem(`trip:${id}:sync`); } catch (e) { /* ignore */ }
-    if (id === curId) { try { localStorage.setItem(CUR_KEY, rest[0].id); } catch (e) { /* ignore */ } }
+    try { localStorage.removeItem(keyOf(id)); if (owner) localStorage.removeItem(`trip:${id}:sync`); } catch (e) { /* ignore */ }
+    if (id === curId) { try { if (rest.length) localStorage.setItem(CUR(), rest[0].id); else localStorage.removeItem(CUR()); } catch (e) { /* ignore */ } }
     return true;
   }
   function switchTrip(id, hash = '#home') {
-    try { localStorage.setItem(CUR_KEY, id); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(CUR(), id); } catch (e) { /* ignore */ }
     if (location.hash === hash) location.reload();
     else { location.hash = hash; location.reload(); }
   }
   // 세로 글자 표시 (기본: 후쿠오카 → 福岡, 그 밖에는 이름 앞 두 글자). 앱 자체 표시는 '旅'
   function markOf(t, id) {
     if (t && t.mark) return t.mark;
-    if (id === LEGACY_ID || /후쿠오카/.test((t && t.title) || '')) return '福岡';
+    if ((owner && id === LEGACY_ID) || /후쿠오카/.test((t && t.title) || '')) return '福岡';
     return ((t && t.title) || '여행').replace(/\s+/g, '').slice(0, 2);
   }
 
   function load() {
     curId = currentTripId();
+    if (!curId) {
+      // 아직 여행이 없는 계정: 화면용 빈 데이터만 메모리에 두고 저장하지 않아요 (첫 여행을 만들면 그걸로 시작)
+      KEY = null;
+      state = emptyState();
+      state.trip.title = '';
+      state.trip.mark = '旅';
+      state.places = []; state.info.contacts = []; state.info.checklist = [];
+      return 'none';
+    }
     KEY = keyOf(curId);
     try {
       const raw = localStorage.getItem(KEY);
@@ -322,6 +372,7 @@
   const saveHooks = new Set();
   // origin: 'local'(이 기기에서 수정) | 'remote'(동기화로 받은 내용) | 'init'(첫 실행 예시)
   function save(quiet, origin = 'local') {
+    if (!KEY) return;   // 여행이 없을 때는 저장할 것이 없어요
     state.meta.updatedAt = Date.now();
     let ok = true;
     try {
@@ -467,7 +518,8 @@
 
   App.S = {
     load, save, commit, subscribe, onSave, snapshot, replaceAll, get,
-    tripId: () => curId, key: () => KEY, LEGACY_ID, keyOf, tripList, readTrip, rawTrip, writeTrip, tripSnapshot, createTrip, removeTrip, canRemove, switchTrip, markOf,
+    tripId: () => curId, key: () => KEY, LEGACY_ID, keyOf, nsKey, useAccount,
+    hasTrip: () => !!curId, isOwner: () => owner, tripList, readTrip, rawTrip, writeTrip, tripSnapshot, createTrip, removeTrip, canRemove, switchTrip, markOf,
     mark: () => markOf(state && state.trip, curId), tripDates, days, day, places, place, scheduleOf, resolve, itemTitle, stayLoc, tripClosures,
     upsertPlace, removePlace, patchPlace, addItem, saveItem, removeItem, moveItem, sortDay, setTripDates,
     clearSample, loadSample, resetAll, exportData, importData, blankPlace, blankItem, hasLoc,

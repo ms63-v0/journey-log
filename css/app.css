@@ -1191,3 +1191,31 @@ html[data-route="trips"] .topbar .brand.is-trip, html[data-route="trips"] .topba
 @media (min-width: 1100px) { .tr-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; gap: 20px; } .hero-media { aspect-ratio: 2 / 1; } }
 @media (max-width: 380px) { .tab-a { font-size: 10px; } .tr-cats li { grid-template-columns: 6.5em minmax(0, 1fr) 3.4em; } .jl-acts .save-state { display: none; } .loc-facts { grid-template-columns: 1fr 1fr; } }
 .sec-h .btn .ic { color: inherit; width: 16px; height: 16px; }
+
+/* ---------- 로그인 화면 ---------- */
+.welcome {
+  min-height: 100dvh; display: grid; place-items: center;
+  padding: max(24px, env(safe-area-inset-top, 0px)) var(--gutter) max(24px, env(safe-area-inset-bottom, 0px));
+}
+.wl-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.wl-cover { width: 96px; height: 120px; border-radius: 24px; margin-bottom: 22px; }
+.wl-cover .cover-mark { font-size: 44px; }
+.wl-cover::before { opacity: .3; }
+.wl-title { font-size: 2rem; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+.wl-lead { margin-top: 10px; font-size: var(--t-m); color: var(--ink-2); line-height: 1.55; }
+.wl-feats { list-style: none; margin: 26px 0 0; padding: 6px 16px; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); }
+.wl-feats li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; }
+.wl-feats li + li { border-top: 1px solid var(--line); }
+.wl-feats .ic { width: 22px; height: 22px; color: var(--accent); margin-top: 1px; }
+.wl-feats strong { display: block; font-size: var(--t-m); }
+.wl-feats span { display: block; margin-top: 2px; font-size: var(--t-s); color: var(--ink-3); line-height: 1.45; }
+.wl-cta { width: 100%; margin-top: 22px; }
+.wl-cta .btn.wl-google { width: 100%; min-height: 52px; border-radius: 99px; font-size: var(--t-l); justify-content: center; border-color: var(--line-2); }
+.wl-cta .btn.wl-google:active { transform: scale(.97); }
+.wl-fine { margin-top: 14px; font-size: var(--t-xs); color: var(--ink-3); line-height: 1.5; }
+
+/* ---------- 여행이 아직 없는 계정 ---------- */
+[data-notrip] .tabbar, [data-notrip] .rail-nav, [data-notrip] .rail-cats, [data-notrip] .trip-pick,
+[data-notrip] .topbar .brand.is-trip, [data-notrip] [data-dday], [data-notrip] .clock { display: none !important; }
+[data-notrip] .topbar .brand.is-app { display: flex !important; }
+[data-notrip] .view { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
